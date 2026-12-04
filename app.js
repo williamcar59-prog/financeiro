@@ -8,8 +8,8 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.16.0";
-  const BUILD_DATE = "10/11/2026"; /* data da publicação */
+  const APP_VERSION = "1.17.0";
+  const BUILD_DATE = "04/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -133,7 +133,10 @@
     /* gasto de terceiro recebido por QR/link (v1.9.0): dados validados e a
        consulta original, para o hash da barra de endereço não se perder */
     qr: null,
-    qrRaw: ""
+    qrRaw: "",
+    /* convite do cartão compartilhado aberto por link/QR (v1.17.0) */
+    parQ: null,
+    parRaw: ""
   };
 
   /* =====================================================================
@@ -3144,6 +3147,98 @@
     );
   }
 
+  /* ---------- v1.17.0: 🤝 cartão compartilhado (vínculo entre contas) ---------- */
+  function parSouDono(p) {
+    const s = Store.auth.session();
+    return !!(p && s && p.dono === s.user_id);
+  }
+  /* como a OUTRA pessoa aparece para mim (cada lado tem o seu nome) */
+  function parNome(p) {
+    if (!p) return "";
+    return parSouDono(p)
+      ? p.nome_parceiro || "a outra pessoa"
+      : p.nome_dono || "quem te convidou";
+  }
+
+  function compartSection() {
+    const ativo = Store.par.ativo();
+    const pend = Store.par.pendente();
+
+    /* --- convite criado, esperando a outra pessoa aceitar --- */
+    if (!ativo && pend) {
+      const cod = pend.convite || "";
+      const link = parLink(cod);
+      const qr = parQR(link);
+      return (
+        '<div class="sec-title">🤝 Cartão compartilhado</div>' +
+        '<div class="card par-card">' +
+        '<div class="par-status">⏳ Convite criado para <b>' +
+        esc(pend.nome_parceiro || "a outra pessoa") +
+        "</b></div>" +
+        '<div class="par-code">' + esc(cod) + "</div>" +
+        (qr ? '<div class="par-qr">' + qr + "</div>" : "") +
+        '<div class="hint">Mande o código (ou o QR) para ela. No app dela: ' +
+        "⚙️ Ajustes → 🤝 Cartão compartilhado → digitar o código.</div>" +
+        '<div class="bk-btns share-btns">' +
+        '<button class="btn" data-act="par-share">📤 Compartilhar</button>' +
+        '<button class="btn ghost" data-act="par-copy">📋 Copiar código</button>' +
+        '<button class="btn ghost" data-act="par-refresh">🔄 Atualizar</button>' +
+        "</div>" +
+        '<div class="par-acoes">' +
+        '<button class="btn ghost small" data-act="par-cancelar" data-id="' +
+        pend.id +
+        '">Cancelar convite</button>' +
+        "</div>" +
+        "</div>"
+      );
+    }
+
+    /* --- vínculo ativo --- */
+    if (ativo) {
+      return (
+        '<div class="sec-title">🤝 Cartão compartilhado</div>' +
+        '<div class="card par-card par-ativo">' +
+        '<div class="par-status">✅ Vinculado com <b>' + esc(parNome(ativo)) + "</b></div>" +
+        '<div class="hint">' +
+        (parSouDono(ativo)
+          ? "Vínculo ativo ✓ — nas próximas atualizações ela vê o <b>limite do seu cartão</b> " +
+            "e os gastos dela entram nos seus <b>👥 Terceiros</b> sozinhos."
+          : "Vínculo ativo ✓ — nas próximas atualizações você vê o <b>limite do cartão</b> " +
+            "e os seus gastos entram no app dele sozinhos.") +
+        "</div>" +
+        '<div class="bk-btns share-btns">' +
+        '<button class="btn ghost" data-act="par-refresh">🔄 Atualizar</button>' +
+        '<button class="btn ghost" data-act="par-desvincular" data-id="' +
+        ativo.id +
+        '">✂️ Desvincular</button>' +
+        "</div>" +
+        "</div>"
+      );
+    }
+
+    /* --- sem vínculo: criar convite OU entrar com código recebido --- */
+    return (
+      '<div class="sec-title">🤝 Cartão compartilhado</div>' +
+      '<div class="card par-card">' +
+      '<p class="par-dica">Compartilhe <b>um cartão</b> com outra pessoa: ela vê o ' +
+      "<b>limite disponível</b> antes de gastar e o gasto dela cai nos seus " +
+      "<b>👥 Terceiros</b> sozinho — sem mandar link nenhum.</p>" +
+      '<div class="bk-btns share-btns">' +
+      '<button class="btn" data-act="par-novo">＋ Criar convite</button>' +
+      "</div>" +
+      '<div class="par-ou">— já recebi um código —</div>' +
+      '<form data-form="par" class="par-form">' +
+      '<div class="field"><label for="parCod">Código do convite</label>' +
+      '<input id="parCod" name="codigo" placeholder="Ex.: A7K2Q9" maxlength="7" ' +
+      'autocomplete="off" autocapitalize="characters" style="text-transform:uppercase" required></div>' +
+      '<div class="field"><label for="parNome">Como você chama quem te convidou</label>' +
+      '<input id="parNome" name="nome" placeholder="Ex.: William" maxlength="40" autocomplete="off"></div>' +
+      '<div class="form-actions"><button class="btn" type="submit">✅ Entrar no vínculo</button></div>' +
+      "</form>" +
+      "</div>"
+    );
+  }
+
   function settingsSheet() {
     const cats = Store.categories();
     const accs = Store.accounts();
@@ -3224,6 +3319,7 @@
       '<div class="hint" style="font-size:12px;color:var(--ink-3);margin-top:10px">' +
       "Categorias padrão não podem ser removidas.</div>" +
       contaSection() +
+      compartSection() +
       '<div class="settings-list danger">' +
       '<button data-act="reset">🗑️ Apagar todos os dados deste aparelho<span class="arrow">›</span></button>' +
       "</div>" +
@@ -3328,6 +3424,44 @@
   }
 
   /* =====================================================================
+     TELA: CONVITE DO CARTÃO COMPARTILHADO (v1.17.0)
+     Abre por link/QR (#/par?c=XXXXXX) — o código vem preenchido; a pessoa
+     só confirma o nome e toca em Entrar. Também é o espelho do formulário
+     que fica em ⚙️ Ajustes.
+     ===================================================================== */
+  function viewPar() {
+    const codigo = state.parQ || "";
+    const ativo = Store.par.ativo();
+    return (
+      '<div class="top"><div><h1>🤝 Cartão compartilhado</h1>' +
+      '<div class="sub">Convite para vincular contas</div></div></div>' +
+      '<div class="card par-card">' +
+      '<p class="par-dica">Quem te convidou compartilha <b>um cartão</b> com você: ' +
+      "você vê o <b>limite disponível</b> antes de gastar e os gastos que lançar " +
+      "entram no app dele sozinho.</p>" +
+      (ativo
+        ? '<div class="par-status">✅ Você já está vinculado com <b>' +
+          esc(parNome(ativo)) +
+          "</b></div>"
+        : "") +
+      '<form data-form="par">' +
+      '<div class="field"><label for="parCodQ">Código do convite</label>' +
+      '<input id="parCodQ" name="codigo" value="' +
+      esc(codigo) +
+      '" placeholder="Ex.: A7K2Q9" maxlength="7" autocomplete="off" ' +
+      'autocapitalize="characters" style="text-transform:uppercase" required></div>' +
+      '<div class="field"><label for="parNomeQ">Como você chama quem te convidou</label>' +
+      '<input id="parNomeQ" name="nome" placeholder="Ex.: William" maxlength="40" autocomplete="off"></div>' +
+      '<div class="form-actions">' +
+      '<button class="btn ghost" type="button" data-act="par-voltar">Voltar</button>' +
+      '<button class="btn" type="submit">✅ Entrar no vínculo</button>' +
+      "</div></form>" +
+      "</div>" +
+      '<div class="hint">Entre na sua conta antes de aceitar — cada pessoa vê só os próprios dados.</div>'
+    );
+  }
+
+  /* =====================================================================
      RENDER
      ===================================================================== */
   const VIEWS = {
@@ -3337,13 +3471,17 @@
     third: viewThird,
     report: viewReport,
     /* gasto recebido por QR/link (v1.9.0) */
-    receber: viewReceber
+    receber: viewReceber,
+    /* convite do cartão compartilhado por link/QR (v1.17.0) */
+    par: viewPar
   };
 
-  /* hash mostrado na barra de endereço (mantém os dados do QR em #/receber) */
+  /* hash mostrado na barra de endereço (mantém os dados do QR em #/receber
+     e o código do convite em #/par) */
   function hashAtual() {
     return "#" + state.route +
-      (state.route === "receber" && state.qrRaw ? "?" + state.qrRaw : "");
+      (state.route === "receber" && state.qrRaw ? "?" + state.qrRaw : "") +
+      (state.route === "par" && state.parRaw ? "?" + state.parRaw : "");
   }
 
   function render() {
@@ -3399,6 +3537,59 @@
     return { v: v, dt: dt, p: p, d: d, cf: cf, sp: sp };
   }
 
+  /* lê #/par?c=XXXXXX — convite do cartão compartilhado (v1.17.0).
+     Aceita o código com ou sem máscara; o resto é ignorado. */
+  function lerPar(qs) {
+    let cod = "";
+    String(qs || "").split("&").forEach(function (kv) {
+      if (!kv) return;
+      const i = kv.indexOf("=");
+      const k = i < 0 ? kv : kv.slice(0, i);
+      let val = i < 0 ? "" : kv.slice(i + 1);
+      try { val = decodeURIComponent(val.replace(/\+/g, " ")); } catch (e) {}
+      if (k === "c") cod = val;
+    });
+    cod = String(cod).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+    return cod.length >= 4 ? cod : null;
+  }
+
+  /* link do convite (mesma base dos links de gasto) */
+  function parLink(cod) {
+    return (
+      location.origin +
+      location.pathname.replace(/index\.html$/, "") +
+      "#/par?c=" + cod
+    );
+  }
+  /* texto enviado pelo WhatsApp / copiado */
+  function parTexto(p) {
+    return (
+      "🤝 Convite para o cartão compartilhado no app de finanças\n" +
+      "Código: " + p.convite + "\n" +
+      parLink(p.convite)
+    );
+  }
+  /* QR do convite — mesmo gerador do QR de gasto (funciona offline) */
+  function parQR(link) {
+    if (typeof qrcode !== "function") return "";
+    try {
+      const qr = qrcode(0, "M");
+      qr.addData(link);
+      qr.make();
+      return qr.createImgTag(5, 8, "QR Code do convite");
+    } catch (e) {
+      return "";
+    }
+  }
+  /* mensagem amigável para as falhas do vínculo */
+  function erroPar(e) {
+    const m = String((e && e.message) || e || "");
+    if (e && (e.status === 404 || /does not exist|42P01|schema cache/i.test(m)))
+      return "Serviço de vínculo não configurado no banco ainda";
+    if (/failed to fetch|network|offline/i.test(m)) return "Sem internet — tente de novo";
+    return m || "Não deu para concluir";
+  }
+
   /* aceita "receber?v=.." (com dados), "/receber?v=.." (como vem no link
      do QR) ou "third" (rota simples das abas) */
   function go(hash) {
@@ -3411,6 +3602,9 @@
     state.route = route;
     state.qr = route === "receber" ? lerQR(query) : null;
     state.qrRaw = state.qr ? query : "";
+    /* v1.17.0: convite do cartão compartilhado (#/par?c=XXXXXX) */
+    state.parQ = route === "par" ? lerPar(query) : null;
+    state.parRaw = state.parQ ? query : "";
     window.scrollTo(0, 0);
     render();
   }
@@ -3480,6 +3674,8 @@
     "sync-now"() {
       const el = document.getElementById("syncTxt");
       if (el) el.textContent = "Sincronizando…";
+      /* v1.17.0: junto com os dados, atualiza os vínculos */
+      Store.par.puxar().catch(function () {});
       Store.auth.syncNow()
         .then((r) => {
           if (el) el.textContent = Store.auth.status().label;
@@ -3592,6 +3788,87 @@
       } else {
         legado();
       }
+    },
+    /* ---------------- cartão compartilhado / vínculo (v1.17.0) ------------ */
+    "par-novo"() {
+      openSheet(
+        '<h2>🤝 Criar convite</h2>' +
+          '<p style="color:var(--ink-2);font-size:14.5px;line-height:1.5;margin:0 0 16px">' +
+          "A outra pessoa vai digitar este código no app dela para vocês dois " +
+          "ficarem vinculados e compartilharem um cartão.</p>" +
+          '<form data-form="par-novo">' +
+          '<div class="field"><label for="parNovoNome">Como você chama a outra pessoa</label>' +
+          '<input id="parNovoNome" name="nome" placeholder="Ex.: Ana" maxlength="40" ' +
+          'autocomplete="off"></div>' +
+          '<div class="form-actions">' +
+          '<button class="btn ghost" type="button" data-act="close-modal">Cancelar</button>' +
+          '<button class="btn" type="submit">Criar convite</button>' +
+          "</div></form>"
+      );
+    },
+    "par-share"() {
+      const p = Store.par.pendente();
+      if (!p || !p.convite) return toast("Não há convite aberto para compartilhar");
+      const texto = parTexto(p);
+      if (navigator.share) {
+        navigator
+          .share({ title: "Cartão compartilhado", text: texto })
+          .catch(() => {});
+        return;
+      }
+      copiarTexto(texto, "Convite copiado ✓ — mande para a outra pessoa");
+    },
+    "par-copy"() {
+      const p = Store.par.pendente();
+      if (!p || !p.convite) return toast("Não há código para copiar");
+      copiarTexto(p.convite + "\n" + parLink(p.convite), "Código copiado ✓");
+    },
+    "par-refresh"() {
+      Store.par
+        .puxar()
+        .then(() => {
+          settingsSheet();
+          toast("Vínculos atualizados ✓");
+        })
+        .catch((e) => toast(erroPar(e)));
+    },
+    "par-cancelar"(el) {
+      const id = el.dataset.id;
+      askConfirm(
+        "Cancelar este convite?",
+        "A outra pessoa não poderá mais entrar com este código.",
+        () => {
+          Store.par
+            .remover(id)
+            .then(() => {
+              settingsSheet();
+              toast("Convite cancelado");
+            })
+            .catch((e) => toast(erroPar(e)));
+        },
+        "Cancelar convite"
+      );
+    },
+    "par-desvincular"(el) {
+      const id = el.dataset.id;
+      const p = Store.par.lista().find((x) => x && x.id === id);
+      askConfirm(
+        "Desvincular de " + parNome(p) + "?",
+        "Vocês deixam de compartilhar o cartão. O que já foi lançado não some.",
+        () => {
+          Store.par
+            .remover(id)
+            .then(() => {
+              settingsSheet();
+              toast("Vínculo removido");
+            })
+            .catch((e) => toast(erroPar(e)));
+        },
+        "Desvincular"
+      );
+    },
+    "par-voltar"() {
+      go("home");
     },
     /* ---------------- receber gasto por QR/link (v1.9.0) ---------------- */
     "qr-receber"() { qrSheet(); },
@@ -4461,6 +4738,46 @@
       toast(Object.keys(mapa).length ? "Limites salvos" : "Orçamentos removidos");
       return;
     }
+    /* ---------- v1.17.0: convite do cartão compartilhado ---------- */
+    if (kind === "par-novo") {
+      const nome = String(fd.get("nome") || "").trim().slice(0, 40);
+      const btnN = (e && e.submitter) || form.querySelector('button[type="submit"]');
+      if (btnN) btnN.disabled = true;
+      Store.par
+        .criar(nome)
+        .then((row) => {
+          settingsSheet();
+          toast(
+            "Convite criado ✓ mande o código para " +
+              (row && row.nome_parceiro ? row.nome_parceiro : "a outra pessoa")
+          );
+        })
+        .catch((e) => {
+          if (btnN) btnN.disabled = false;
+          toast(erroPar(e));
+        });
+      return;
+    }
+    if (kind === "par") {
+      const codigo = String(fd.get("codigo") || "").trim();
+      const nomeDono = String(fd.get("nome") || "").trim().slice(0, 40);
+      if (codigo.replace(/[^A-Za-z0-9]/g, "").length < 4)
+        return toast("Digite o código do convite");
+      const btnP = (e && e.submitter) || form.querySelector('button[type="submit"]');
+      if (btnP) btnP.disabled = true;
+      Store.par
+        .aceitar(codigo, nomeDono)
+        .then(() => {
+          if (state.route === "par") go("home");
+          else settingsSheet();
+          toast("Vínculo aceito ✓ vocês dois estão conectados");
+        })
+        .catch((e) => {
+          if (btnP) btnP.disabled = false;
+          toast(erroPar(e));
+        });
+      return;
+    }
     if (kind === "cat") {
       const name = String(fd.get("name") || "").trim();
       if (!name) return;
@@ -5139,6 +5456,9 @@
 
     /* nuvem: puxa o que está salvo na conta (e oferece o import no 1º acesso) */
     primeiraVez();
+    /* v1.17.0: puxa os vínculos do cartão compartilhado (aceitei/convidei
+       em outro aparelho → aparece aqui ao abrir) */
+    Store.par.puxar().catch(function () {});
   } /* fim iniciarApp() */
 
   /* sessão caiu no meio do uso → volta para a tela de login avisando se
@@ -5213,9 +5533,14 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       ultimaSaida = Date.now();
-    } else if (ultimaSaida && Date.now() - ultimaSaida > 60000) {
-      mostrarLock();
-      ultimaSaida = 0;
+    } else {
+      /* v1.17.0: voltou para o app → vê se a outra pessoa aceitou o convite */
+      if (Store.auth && Store.auth.session())
+        Store.par.puxar().catch(function () {});
+      if (ultimaSaida && Date.now() - ultimaSaida > 60000) {
+        mostrarLock();
+        ultimaSaida = 0;
+      }
     }
   });
 

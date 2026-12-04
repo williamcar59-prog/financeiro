@@ -1318,6 +1318,122 @@
   };
 
   /* =====================================================================
+     v1.17.0 — VÍNCULO / CARTÃO COMPARTILHADO (duas contas, um convite)
+     Os vínculos ficam numa CHAVE PRÓPRIA por usuário (fora do backup —
+     é dado de OUTRA pessoa) e a fonte da verdade é a tabela `pares` no
+     Supabase: o que está aqui é só cópia para mostrar sem internet.
+     ===================================================================== */
+  function paresKey() {
+    const s = readSession();
+    return "fin_pares_v1::" + (s && s.user_id ? s.user_id : "anon");
+  }
+  function lerPares() {
+    try {
+      const l = JSON.parse(localStorage.getItem(paresKey()) || "[]");
+      return Array.isArray(l) ? l : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function gravarPares(lista) {
+    try {
+      localStorage.setItem(paresKey(), JSON.stringify(lista || []));
+    } catch (e) {}
+  }
+  /* código de 6 letras/números SEM 0/O e 1/I — dá pra digitar lendo WhatsApp */
+  function codigoConvite() {
+    const alf = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let c = "";
+    for (let i = 0; i < 6; i++) c += alf.charAt(Math.floor(Math.random() * alf.length));
+    return c;
+  }
+  function guardarPar(row) {
+    if (!row || !row.id) return;
+    const l = lerPares();
+    const i = l.findIndex((p) => p && p.id === row.id);
+    if (i >= 0) l[i] = row;
+    else l.push(row);
+    gravarPares(l);
+  }
+
+  Store.par = {
+    lista() {
+      return lerPares();
+    },
+    /* vínculo já aceito (a UI trabalha com UM por vez) */
+    ativo() {
+      return lerPares().find((p) => p && p.parceiro) || null;
+    },
+    /* convite que EU criei e ainda ninguém aceitou */
+    pendente() {
+      return lerPares().find((p) => p && !p.parceiro) || null;
+    },
+
+    /* puxa os vínculos desta conta (roda ao abrir e ao voltar pro app) */
+    async puxar() {
+      const s = readSession();
+      if (!s) return "no-session";
+      const vivo = await sessaoViva();
+      const linhas = await supa(
+        "/rest/v1/pares?or=(dono.eq." +
+          encodeURIComponent(vivo.user_id) +
+          ",parceiro.eq." +
+          encodeURIComponent(vivo.user_id) +
+          ")&select=*&order=criado_em"
+      );
+      gravarPares(Array.isArray(linhas) ? linhas : []);
+      return "ok";
+    },
+
+    /* cria o convite (eu sou o dono do cartão) */
+    async criar(nomeParceiro) {
+      const vivo = await sessaoViva();
+      for (let tent = 1; tent <= 3; tent++) {
+        try {
+          const linhas = await supa("/rest/v1/pares", {
+            method: "POST",
+            headers: { Prefer: "return=representation" },
+            body: JSON.stringify({
+              dono: vivo.user_id,
+              nome_parceiro: String(nomeParceiro || "").trim().slice(0, 40) || null,
+              convite: codigoConvite()
+            })
+          });
+          const row = linhas && linhas[0];
+          if (!row) throw new Error("Não deu para criar o convite");
+          guardarPar(row);
+          return row;
+        } catch (e) {
+          /* 409 = esse código já existe em outra conta — sorteia outro */
+          if (e.status !== 409 || tent === 3) throw e;
+        }
+      }
+      throw new Error("Não deu para criar o convite");
+    },
+
+    /* quem RECEBEU o código entra no vínculo (o banco valida sozinho) */
+    async aceitar(codigo, nomeDono) {
+      const j = await supa("/rest/v1/rpc/aceitar_convite", {
+        method: "POST",
+        body: JSON.stringify({
+          p_codigo: String(codigo || ""),
+          p_nome_dono: String(nomeDono || "")
+        })
+      });
+      if (!j || !j.id) throw new Error("Código inválido ou já usado");
+      guardarPar(j);
+      return j;
+    },
+
+    /* sai do vínculo (ou cancela o convite ainda não aceito) */
+    async remover(id) {
+      await supa("/rest/v1/pares?id=eq." + encodeURIComponent(id), { method: "DELETE" });
+      gravarPares(lerPares().filter((p) => p && p.id !== id));
+      return true;
+    }
+  };
+
+  /* =====================================================================
      LOGIN + SINCRONIZAÇÃO (o app só conversa por aqui)
      ===================================================================== */
   Store.auth = {

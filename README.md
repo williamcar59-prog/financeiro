@@ -122,6 +122,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 📈 Onde entrou o dinheiro | Ranking das **entradas** por categoria com % do total — é ali que aparece quanto rendeu o cofrinho |
 | 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, e **🍽️ contas divididas (iFood etc.)** com resumo do mês |
 | 🤝 Contas divididas | Dentro do lançamento: marca **"essa conta foi dividida"**, o app lança o valor **inteiro** e cobra **a metade da outra pessoa** em Terceiros — no fim do mês é um toque em **"Marcar todos como devolvidos"**. **Ao receber o link da divisão**: sua metade vira lançamento e a outra metade aparece em **💸 Devo** (v1.16.0) |
+| 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo** (cartão em v1.18, espelho automático em v1.19) |
 | 📊 Relatórios | Gráfico de 6 meses, ranking de categorias, médias, **filtro por categoria (com detalhe mês a mês)** e **⚖️ comparação de dois meses lado a lado** |
 | 🎯 Orçamento | **Limite por categoria no mês** (ex.: R$ 800 no mercado) com barra de progresso e **aviso quando chega perto ou estoura** |
 | 🔁 Contas fixas | Aluguel, luz, internet, assinaturas **e também entradas** (salário, rendimento): cadastro uma vez e o app **lança sozinho todo mês**, no dia marcado + lembrete de vencimento de fatura |
@@ -745,6 +746,52 @@ total está escrito em dois lugares.
 > uma compra datada dia 25 → ela aparece na lista com o pill `comp. 25/09` e
 > no mês do vencimento. Depois toque em **📤 Compartilhar com terceiro** e veja
 > o `cf=` no link.
+
+### 🤝 Cartão compartilhado — duas contas, um convite (v1.17.0)
+
+**1ª das 3 fases** do recurso que elimina o compartilhamento manual de
+link/QR: vincular **duas contas do app** para que os gastos que a outra
+pessoa fizer **no seu cartão** apareçam sozinhos nos seus **👥 Terceiros**.
+
+> ⚠️ **Esta versão faz só o VÍNCULO.** O cartão (v1.18) e o espelho
+> automático dos gastos (v1.19) vêm nas próximas — os dois lados já ficam
+> pareados e prontos.
+
+**Como funciona (dois lados, cada um com a SUA conta):**
+
+1. Quem tem o cartão abre **⚙️ Ajustes → 🤝 Cartão compartilhado →
+   ＋ Criar convite**, digita **como chama a outra pessoa** (ex.: "Ana").
+2. O app mostra o **código de 6 letras** (ex.: `A7K2Q9`), um **QR Code**
+   e os botões **📤 Compartilhar** / **📋 Copiar código** — manda por
+   WhatsApp, SMS, o que for.
+3. No celular dela, **⚙️ Ajustes → 🤝 Cartão compartilhado**, digita o
+   código (e o nome de quem convidou) → **✅ Entrar no vínculo**.
+4. Os dois lados passam a mostrar ***"✅ Vinculado com Ana"*** — com
+   botão **🔄 Atualizar** e **✂️ Desvincular**.
+
+**Abre direto pelo QR:** o link do convite é
+`…/#/par?c=XXXXXX` — quem escaneia cai numa tela já com o **código
+preenchido**, só digita o nome e confirma.
+
+**Privacidade (a regra que não se negocia):**
+
+- Cada conta lê **apenas os 2 registros do próprio vínculo** — protegido
+  por **RLS no banco**, não só pelo app. Não dá para "chutar" o código e
+  ler o dado de ninguém.
+- **Nenhum outro dado sai da sua linha**: lançamentos, cartões e
+  Terceiros continuam só na sua conta.
+- O convite pode ser **cancelado** antes de ser aceito, e o vínculo pode
+  ser **desfeito** quando quiser (o que já foi lançado não some).
+
+**Após instalar a v1.17.0 é preciso rodar o SQL uma vez** (Supabase →
+SQL Editor → colar `SQL_COMPARTILHADO.sql` → Run). Sem ele o app avisa
+*"Serviço de vínculo não configurado no banco ainda"* e o resto funciona
+normal.
+
+> 🔎 Para conferir: Ajustes → 🤝 → **＋ Criar convite** (nome "Ana") →
+> copie o código. Abra o app **de outra conta** (ou o modo privado do
+> navegador), Ajustes → 🤝 → cole o código → **✅ Entrar**. Os dois
+> mostram **✅ Vinculado com**. Toque em **✂️ Desvincular** e confirme.
 
 ### 💸 Devo — receber a sua parte da divisão (v1.16.0)
 

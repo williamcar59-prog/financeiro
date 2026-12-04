@@ -1146,3 +1146,71 @@ body.nao-logado #app { display: none; }
   background: rgba(239, 68, 68, 0.14);
   color: var(--out);
 }
+
+/* ============ v1.17.0: 🤝 Cartão compartilhado (vínculo entre contas) ============ */
+.par-card { text-align: center; }
+.par-dica {
+  font-size: 13.5px;
+  color: var(--ink-2);
+  line-height: 1.55;
+  text-align: left;
+  margin: 0 0 14px;
+}
+.par-dica b { color: var(--ink); }
+.par-ou {
+  font-size: 12px;
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  font-weight: 700;
+  margin: 18px 0 12px;
+  position: relative;
+}
+.par-ou::before,
+.par-ou::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 24%;
+  height: 1px;
+  background: var(--line);
+}
+.par-ou::before { left: 0; }
+.par-ou::after { right: 0; }
+.par-form { text-align: left; }
+.par-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 6px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1.5px dashed var(--line);
+  border-radius: 14px;
+  padding: 12px 8px;
+  margin: 10px 0 4px;
+  word-break: break-all;
+}
+.par-qr { margin: 12px 0 4px; }
+.par-qr img {
+  display: block;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 8px;
+  background: #fff;
+}
+.par-status {
+  font-size: 15px;
+  color: var(--ink);
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  line-height: 1.45;
+}
+.par-ativo .par-status { margin-bottom: 10px; }
+.par-acoes { margin-top: 10px; }
+.par-acoes .btn { width: 100%; }
+.par-card .btn.small { font-size: 13px; padding: 9px 12px; }
