@@ -1355,6 +1355,20 @@
     else l.push(row);
     gravarPares(l);
   }
+  /* v1.18: a projeção do cartão mudou? Compara CAMPO A CAMPO — o JSON do
+     banco pode vir com outra ordem de chaves e o `atualizado_em` muda a
+     cada gravação (senão empurraria em toda abertura, à toa). */
+  function mesmoCartao(a, b) {
+    a = a || null;
+    b = b || null;
+    if (!a && !b) return true;
+    if (!a || !b) return false;
+    const campos = [
+      "id", "nome", "final", "cor",
+      "limite", "usado", "disponivel", "pct", "fecha", "vence"
+    ];
+    return campos.every((k) => a[k] === b[k]);
+  }
 
   Store.par = {
     lista() {
@@ -1382,6 +1396,11 @@
           ")&select=*&order=criado_em"
       );
       gravarPares(Array.isArray(linhas) ? linhas : []);
+      /* v1.18: se eu sou o dono e o cartão mudou desde a última vez,
+         reempurra a projeção. Falha aqui NÃO derruba a sincronização. */
+      try {
+        await Store.par.reenviarCartao();
+      } catch (e) {}
       return "ok";
     },
 
@@ -1430,6 +1449,68 @@
       await supa("/rest/v1/pares?id=eq." + encodeURIComponent(id), { method: "DELETE" });
       gravarPares(lerPares().filter((p) => p && p.id !== id));
       return true;
+    },
+
+    /* ---------------- v1.18: o cartão que ela enxerga ---------------- */
+    /* sou o DONO deste vínculo (é o MEU cartão) */
+    souDono(p) {
+      const s = readSession();
+      return !!(p && s && p.dono === s.user_id);
+    },
+
+    /* Projeção mínima do cartão — só o necessário pra ela decidir antes de
+       gastar. Sai do aparelho do dono e vai pro registro `pares.cartao`.
+       Nada de lançamento, nome de categoria ou saldo de conta aqui. */
+    cartaoDe(c) {
+      if (!c || Store.cardKind(c) !== "credito") return null;
+      const limite = Math.max(0, Number(c.limit) || 0);
+      const usado = Store.cardUsed(c.id);
+      return {
+        id: c.id,
+        nome: String(c.name || "Cartão").slice(0, 40),
+        final: String(c.final || "").replace(/\D/g, "").slice(0, 4),
+        cor: /^#[0-9a-f]{6}$/i.test(c.color || "") ? c.color : "",
+        limite: limite,
+        usado: usado,
+        disponivel: Math.max(0, limite - usado),
+        pct: limite > 0 ? Math.min(100, Math.round((usado / limite) * 100)) : 0,
+        fecha: Math.min(Number(c.closing) || 1, 28),
+        vence: Math.min(Number(c.due) || 10, 28)
+      };
+    },
+
+    /* o dono escolhe (ou tira) o cartão que ela passa a ver */
+    async definirCartao(parId, cardId) {
+      const p = lerPares().find((x) => x && x.id === parId);
+      if (!p) throw new Error("Vínculo não encontrado");
+      const cartao = cardId ? Store.par.cartaoDe(Store.card(cardId)) : null;
+      const linhas = await supa("/rest/v1/pares?id=eq." + encodeURIComponent(parId), {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ cartao: cartao })
+      });
+      const row = linhas && linhas[0] ? linhas[0] : Object.assign({}, p, { cartao: cartao });
+      guardarPar(row);
+      return row;
+    },
+
+    /* O dono reempurra a projeção quando o cartão muda (limite editado,
+       compra nova, cartão excluído). Roda DENTRO do puxar — abrir/voltar
+       pro app — então não precisa de WebSocket. Só o dono empurra; se não
+       mudou nada, não gasta requisição. */
+    async reenviarCartao() {
+      const p = Store.par.ativo();
+      if (!p || !Store.par.souDono(p)) return "skip";
+      const desejo =
+        p.cartao && p.cartao.id ? Store.par.cartaoDe(Store.card(p.cartao.id)) : null;
+      if (mesmoCartao(desejo, p.cartao)) return "igual";
+      const linhas = await supa("/rest/v1/pares?id=eq." + encodeURIComponent(p.id), {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ cartao: desejo })
+      });
+      if (linhas && linhas[0]) guardarPar(linhas[0]);
+      return "ok";
     }
   };
 

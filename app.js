@@ -8,8 +8,8 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.17.0";
-  const BUILD_DATE = "04/12/2026"; /* data da publicação */
+  const APP_VERSION = "1.18.0";
+  const BUILD_DATE = "05/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -3195,16 +3195,19 @@
 
     /* --- vínculo ativo --- */
     if (ativo) {
+      const dono = parSouDono(ativo);
       return (
         '<div class="sec-title">🤝 Cartão compartilhado</div>' +
         '<div class="card par-card par-ativo">' +
         '<div class="par-status">✅ Vinculado com <b>' + esc(parNome(ativo)) + "</b></div>" +
+        /* v1.18: o dono ESCOLHE o cartão, ela SÓ ENXERGA o limite */
+        (dono ? parEscolhaCartao(ativo) : parVeCartao(ativo)) +
         '<div class="hint">' +
-        (parSouDono(ativo)
-          ? "Vínculo ativo ✓ — nas próximas atualizações ela vê o <b>limite do seu cartão</b> " +
-            "e os gastos dela entram nos seus <b>👥 Terceiros</b> sozinhos."
-          : "Vínculo ativo ✓ — nas próximas atualizações você vê o <b>limite do cartão</b> " +
-            "e os seus gastos entram no app dele sozinhos.") +
+        (dono
+          ? "Vínculo ativo ✓ — ela vê o <b>limite</b> do cartão acima antes de gastar. " +
+            "Os gastos dela entram nos seus <b>👥 Terceiros</b> na v1.19."
+          : "Vínculo ativo ✓ — você vê o <b>limite do cartão</b> acima antes de gastar. " +
+            "Os seus gastos entram no app dele na v1.19.") +
         "</div>" +
         '<div class="bk-btns share-btns">' +
         '<button class="btn ghost" data-act="par-refresh">🔄 Atualizar</button>' +
@@ -3237,6 +3240,97 @@
       "</form>" +
       "</div>"
     );
+  }
+
+  /* ---------- v1.18: o cartão compartilhado ---------- */
+  /* O dono ESCOLHE qual cartão ela enxerga. Só crédito: é ele que tem
+     "limite" de verdade (vale é saldo mensal, empréstimo é dívida). */
+  function parEscolhaCartao(p) {
+    const credito = Store.cards().filter((c) => Store.cardKind(c) === "credito");
+    const sel = p.cartao && p.cartao.id ? p.cartao.id : "";
+
+    if (!credito.length) {
+      return (
+        '<p class="par-dica">Cadastre um <b>cartão de crédito</b> na aba Cartões ' +
+        "para " + esc(parNome(p)) + " ver o limite antes de gastar.</p>"
+      );
+    }
+
+    const opts = ['<option value="">— Nenhum cartão —</option>']
+      .concat(
+        credito.map((c) =>
+          '<option value="' + esc(c.id) + '"' + (c.id === sel ? " selected" : "") + ">" +
+          esc(c.name || "Cartão") +
+          (c.final ? " •" + esc(c.final) : "") +
+          (Number(c.limit) > 0 ? " · " + fmt(c.limit) : " · sem limite") +
+          "</option>"
+        )
+      )
+      .join("");
+
+    return (
+      '<div class="par-cartao-sel">' +
+      '<div class="field"><label for="parCardSel">Qual cartão ela vê</label>' +
+      '<select id="parCardSel" data-act="par-cartao" data-par="' + esc(p.id) + '">' +
+      opts +
+      "</select></div>" +
+      '<p class="hint">' +
+      (p.cartao
+        ? "Ela enxerga o <b>limite</b> e o <b>disponível</b> deste cartão antes de gastar."
+        : "Escolha o cartão para ela ver o limite antes de gastar.") +
+      "</p>" +
+      (p.cartao ? parCartaoView(p.cartao) : "") +
+      "</div>"
+    );
+  }
+
+  /* ela está vinculada e quer VER o limite do cartão dele */
+  function parVeCartao(p) {
+    if (!p.cartao || !p.cartao.id)
+      return (
+        '<p class="par-dica">⏳ ' + esc(parNome(p)) +
+        " ainda não escolheu o cartão para compartilhar com você.</p>"
+      );
+    return parCartaoView(p.cartao);
+  }
+
+  /* o rosto do cartão compartilhado — ela lê, só o dono muda */
+  function parCartaoView(c) {
+    const cor = /^#[0-9a-f]{6}$/i.test(c.cor || "") ? c.cor : CARD_COLORS[0];
+    const limite = Math.max(0, Number(c.limite) || 0);
+    const usado = Math.max(0, Number(c.usado) || 0);
+    const disp = Math.max(0, Number(c.disponivel) || 0);
+    const pct = limite > 0 ? Math.min(100, Number(c.pct) || 0) : 0;
+    const fecha = String(Math.min(Number(c.fecha) || 1, 28)).padStart(2, "0");
+    const vence = String(Math.min(Number(c.vence) || 10, 28)).padStart(2, "0");
+    return (
+      '<div class="cc par-cc" style="background:linear-gradient(135deg,' +
+      cor + "," + shade(cor) + ')">' +
+      '<div class="cc-badge">💳 Cartão compartilhado</div>' +
+      '<div class="nm">' + esc(c.nome || "Cartão") +
+      (c.final ? " •" + esc(c.final) : "") + "</div>" +
+      '<div class="inv"><small>Disponível</small>' + fmt(disp) + "</div>" +
+      (limite > 0
+        ? '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+          '<div class="bar-lbl">Limite usado ' + pct + "% · de " + fmt(limite) + "</div>"
+        : '<div class="bar-lbl">Sem limite cadastrado</div>') +
+      '<div class="meta">' +
+      "<div>Fechamento<b>" + fecha + "</b></div>" +
+      "<div>Vencimento<b>" + vence + "</b></div>" +
+      "<div>Usado<b>" + fmt(usado) + "</b></div>" +
+      "</div></div>"
+    );
+  }
+
+  /* v1.18: mexeu no cartão (limite, final, cor, exclusão) → reempurra a
+     projeção para ela ver o número novo. Só eu sendo o dono; falha aqui
+     não pode atrapalhar o salvamento do cartão. */
+  function reenviarCartaoPar() {
+    try {
+      const p = Store.par.ativo();
+      if (!p || !Store.par.souDono(p)) return;
+      Store.par.reenviarCartao().catch(function () {});
+    } catch (e) {}
   }
 
   function settingsSheet() {
@@ -4225,7 +4319,13 @@
       askConfirm(
         "Excluir cartão?",
         "Os lançamentos vinculados a " + c.name + " serão mantidos, apenas sem vínculo.",
-        () => { Store.removeCard(c.id); closeSheet(); render(); toast("Cartão excluído"); }
+        () => {
+          Store.removeCard(c.id);
+          reenviarCartaoPar(); /* v1.18: cartão compartilhado foi excluído */
+          closeSheet();
+          render();
+          toast("Cartão excluído");
+        }
       );
     },
     /* vale (VR/VA): transforma o crédito do mês em ↑ Entrada para o
@@ -4551,6 +4651,18 @@
     }
     /* barra deslizante de tamanho da tela (Ajustes) — grava ao soltar */
     if (e.target.name === "escala") salvarEscala(e.target.value);
+    /* v1.18 — o dono escolhe (ou tira) o cartão que ela enxerga */
+    if (e.target.dataset && e.target.dataset.act === "par-cartao") {
+      const parId = e.target.dataset.par;
+      const cardId = e.target.value || "";
+      Store.par
+        .definirCartao(parId, cardId)
+        .then(() => {
+          settingsSheet();
+          toast(cardId ? "Cartão compartilhado ✓ ela já vê o limite" : "Nenhum cartão compartilhado");
+        })
+        .catch((err) => toast(erroPar(err)));
+    }
   });
 
   /* a prévia do parcelamento acompanha o valor enquanto digita */
@@ -4956,6 +5068,7 @@
 
     if (form.dataset.id) {
       Store.updateCard(form.dataset.id, patch);
+      reenviarCartaoPar(); /* v1.18: ela vê o número novo */
       toast(kind === "emprestimo" ? "Empréstimo atualizado" : "Cartão atualizado");
       closeSheet();
       render();
@@ -5002,6 +5115,7 @@
         (comEntrada ? " · ↑ entrada lançada" : "");
     }
 
+    if (kind === "credito") reenviarCartaoPar(); /* v1.18 */
     toast(recado);
     closeSheet();
     render();
