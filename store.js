@@ -1355,6 +1355,33 @@
     else l.push(row);
     gravarPares(l);
   }
+  /* v1.19: espelho local das linhas de `gastos_par` — o servidor manda,
+     este cache é só pra renderizar rápido (e funcionar offline na leitura) */
+  function gastosKey() {
+    const s = readSession();
+    return "fin_gastos_v1::" + (s && s.user_id ? s.user_id : "anon");
+  }
+  function lerGastos() {
+    try {
+      const l = JSON.parse(localStorage.getItem(gastosKey()) || "[]");
+      return Array.isArray(l) ? l : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function gravarGastos(lista) {
+    try {
+      localStorage.setItem(gastosKey(), JSON.stringify(lista || []));
+    } catch (e) {}
+  }
+  /* id gerado AQUI de propósito: o mesmo id em reenvio não duplica a linha */
+  function uuidGasto() {
+    if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+      const r = (Math.random() * 16) | 0;
+      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    });
+  }
   /* v1.18: a projeção do cartão mudou? Compara CAMPO A CAMPO — o JSON do
      banco pode vir com outra ordem de chaves e o `atualizado_em` muda a
      cada gravação (senão empurraria em toda abertura, à toa). */
@@ -1369,8 +1396,38 @@
     ];
     return campos.every((k) => a[k] === b[k]);
   }
+  /* v1.19: agora são VÁRIOS cartões — lista inteira campo a campo */
+  function mesmaLista(a, b) {
+    a = Array.isArray(a) ? a : [];
+    b = Array.isArray(b) ? b : [];
+    if (a.length !== b.length) return false;
+    return a.every((x, i) => mesmoCartao(x, b[i]));
+  }
+  /* diferença em dias entre duas datas "aaaa-mm-dd" (adoção de gastos) */
+  function diasEntre(a, b) {
+    if (!a || !b) return 9999;
+    return Math.abs(Math.round((Date.parse(a) - Date.parse(b)) / 86400000));
+  }
+  function semAcento(s) {
+    return String(s || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+  }
+  /* o SQL da v1.19 ainda não rodou? (PostgREST: PGRST204 / 400 dizendo
+     que a coluna cartao_id não existe) */
+  function semColunaCartao(e) {
+    return (
+      !!e &&
+      (e.status === 400 || /PGRST204/.test(String(e.code || ""))) &&
+      /cartao_id/.test(String(e.message || ""))
+    );
+  }
 
   Store.par = {
+    /* resumo do último espelho ("2 novo(s) · 1 adotado(s)") — só leitura */
+    resumoEspelho: "",
     lista() {
       return lerPares();
     },
@@ -1396,6 +1453,24 @@
           ")&select=*&order=criado_em"
       );
       gravarPares(Array.isArray(linhas) ? linhas : []);
+      /* v1.19: baixa os gastos compartilhados e espelha no Terceiros ANTES
+         de reenviar a projeção — assim o "usado" do cartão já sai com estes
+         gastos. Falha aqui NÃO derruba a sincronização. */
+      try {
+        await Store.par.puxarGastos();
+        const resumo = Store.par.espelharLocal();
+        if (resumo) {
+          const partes = [];
+          if (resumo.criados) partes.push(resumo.criados + " novo(s)");
+          if (resumo.adotados) partes.push(resumo.adotados + " adotado(s)");
+          if (resumo.pagos) partes.push(resumo.pagos + " pago(s)");
+          if (resumo.apagados) partes.push(resumo.apagados + " excluído(s)");
+          Store.par.resumoEspelho = partes.join(" · ");
+        } else {
+          Store.par.resumoEspelho = "";
+        }
+        await Store.par.enviarGastos();
+      } catch (e) {}
       /* v1.18: se eu sou o dono e o cartão mudou desde a última vez,
          reempurra a projeção. Falha aqui NÃO derruba a sincronização. */
       try {
@@ -1451,7 +1526,7 @@
       return true;
     },
 
-    /* ---------------- v1.18: o cartão que ela enxerga ---------------- */
+    /* ---------------- v1.18/1.19: os cartões que ela enxerga -------------- */
     /* sou o DONO deste vínculo (é o MEU cartão) */
     souDono(p) {
       const s = readSession();
@@ -1479,31 +1554,46 @@
       };
     },
 
-    /* o dono escolhe (ou tira) o cartão que ela passa a ver */
-    async definirCartao(parId, cardId) {
+    /* v1.19: podem ser VÁRIOS cartões. O `pares.cartao` guarda uma LISTA
+       de projeções; o registro antigo (v1.18) era um objeto só — normaliza
+       para lista aqui, então todo o resto do app enxerga lista. */
+    cartoes(p) {
+      const c = p && p.cartao;
+      if (Array.isArray(c)) return c;
+      return c && c.id ? [c] : [];
+    },
+
+    /* o dono MARCA (ou desmarca) os cartões que ela passa a ver */
+    async definirCartoes(parId, ids) {
       const p = lerPares().find((x) => x && x.id === parId);
       if (!p) throw new Error("Vínculo não encontrado");
-      const cartao = cardId ? Store.par.cartaoDe(Store.card(cardId)) : null;
+      const lista = [];
+      (Array.isArray(ids) ? ids : []).forEach(function (id) {
+        const proj = Store.par.cartaoDe(Store.card(id));
+        if (proj && !lista.some((x) => x.id === proj.id)) lista.push(proj);
+      });
       const linhas = await supa("/rest/v1/pares?id=eq." + encodeURIComponent(parId), {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
-        body: JSON.stringify({ cartao: cartao })
+        body: JSON.stringify({ cartao: lista })
       });
-      const row = linhas && linhas[0] ? linhas[0] : Object.assign({}, p, { cartao: cartao });
+      const row = linhas && linhas[0] ? linhas[0] : Object.assign({}, p, { cartao: lista });
       guardarPar(row);
       return row;
     },
 
-    /* O dono reempurra a projeção quando o cartão muda (limite editado,
+    /* O dono reempurra as projeções quando o cartão muda (limite editado,
        compra nova, cartão excluído). Roda DENTRO do puxar — abrir/voltar
        pro app — então não precisa de WebSocket. Só o dono empurra; se não
        mudou nada, não gasta requisição. */
     async reenviarCartao() {
       const p = Store.par.ativo();
       if (!p || !Store.par.souDono(p)) return "skip";
-      const desejo =
-        p.cartao && p.cartao.id ? Store.par.cartaoDe(Store.card(p.cartao.id)) : null;
-      if (mesmoCartao(desejo, p.cartao)) return "igual";
+      const atuais = Store.par.cartoes(p);
+      const desejo = atuais
+        .map((c) => Store.par.cartaoDe(Store.card(c.id)))
+        .filter(Boolean);
+      if (mesmaLista(desejo, atuais)) return "igual";
       const linhas = await supa("/rest/v1/pares?id=eq." + encodeURIComponent(p.id), {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
@@ -1511,6 +1601,267 @@
       });
       if (linhas && linhas[0]) guardarPar(linhas[0]);
       return "ok";
+    },
+
+    /* ================ v1.19: gastos no cartão compartilhado ============== */
+    /* As linhas vivem em `gastos_par` (banco, RLS dos 2 lados) e este é só
+       o espelho local. O DONO vê cada gasto como registro em 👥 Terceiros
+       (com pill 📱); a PARCEIRA vê a lista aqui na tela 🤝. */
+
+    gastos() {
+      return lerGastos().filter((g) => g && !g.removido_em && g.par_id);
+    },
+    gasto(id) {
+      return lerGastos().find((g) => g && g.id === id) || null;
+    },
+
+    /* baixa tudo que esta conta tem direito de ver (RLS filtra) */
+    async puxarGastos() {
+      const s = readSession();
+      if (!s) return "no-session";
+      const linhas = await supa("/rest/v1/gastos_par?select=*&order=criado_em");
+      if (Array.isArray(linhas)) gravarGastos(linhas);
+      return "ok";
+    },
+
+    /* cria um gasto (lado da parceira: o "+ Lançar gasto" da tela 🤝) */
+    async criarGasto(dados) {
+      const vivo = await sessaoViva();
+      const valor = Math.round(Number(dados.valor) || 0);
+      if (valor <= 0) throw new Error("Informe o valor do gasto");
+      const row = {
+        id: uuidGasto(),
+        par_id: dados.parId,
+        autor: vivo.user_id,
+        valor: valor,
+        data: dados.data || new Date().toISOString().slice(0, 10),
+        nota: String(dados.nota || "").slice(0, 80) || null,
+        cartao_id: dados.cartaoId || null
+      };
+      let resp;
+      try {
+        resp = await supa("/rest/v1/gastos_par", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(row)
+        });
+      } catch (e) {
+        /* SQL da v1.19 ainda não rodou (coluna cartao_id inexistente):
+           cria SEM o cartão — o gasto conta, só não desconta do limite */
+        if (!semColunaCartao(e)) throw e;
+        delete row.cartao_id;
+        resp = await supa("/rest/v1/gastos_par", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(row)
+        });
+      }
+      const salvo = resp && resp[0] ? resp[0] : row;
+      const l = lerGastos();
+      if (!l.some((g) => g.id === salvo.id)) l.push(salvo);
+      gravarGastos(l);
+      return salvo;
+    },
+
+    /* importa lançamentos JÁ feitos pela parceira (não digita nada de novo).
+       O `id` vem daqui de dentro: reimportar a mesma tx não duplica linha,
+       e a tx ganha `gastoId` pra não aparecer de novo na lista. */
+    async importarGastos(parId, txIds, cartaoId) {
+      const vivo = await sessaoViva();
+      const alvos = (Array.isArray(txIds) ? txIds : [])
+        .map((id) => Store.transactions().find((t) => t && t.id === id))
+        .filter((t) => t && !t.gastoId);
+      if (!alvos.length) return [];
+      const linhas = alvos.map((t) => ({
+        id: uuidGasto(),
+        par_id: parId,
+        autor: vivo.user_id,
+        valor: Math.round(Number(t.amount) || 0),
+        data: t.date,
+        nota: String(t.note || "").slice(0, 80) || "importado do app",
+        cartao_id: cartaoId || null
+      }));
+      let resp;
+      try {
+        resp = await supa("/rest/v1/gastos_par", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(linhas)
+        });
+      } catch (e) {
+        /* SQL da v1.19 ainda não rodou → importa sem o cartão */
+        if (!semColunaCartao(e)) throw e;
+        linhas.forEach((r) => delete r.cartao_id);
+        resp = await supa("/rest/v1/gastos_par", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(linhas)
+        });
+      }
+      const novos = Array.isArray(resp) ? resp : [];
+      const l = lerGastos();
+      novos.forEach(function (g) {
+        if (!l.some((x) => x.id === g.id)) l.push(g);
+      });
+      gravarGastos(l);
+      alvos.forEach((t, i) => {
+        if (novos[i]) Store.updateTx(t.id, { gastoId: novos[i].id });
+      });
+      return novos;
+    },
+
+    /* deletão propagada: apaga PROS DOIS (soft delete — a linha fica com
+       `removido_em` e some das duas telas) e some com a third espelhada.
+       A third fica GUARDADA na linha (campo local `_third`) para o
+       "Desfazer" trazê-la de volta com o mesmo id. */
+    async removerGasto(id) {
+      const iso = new Date().toISOString();
+      const l = lerGastos();
+      const g = l.find((x) => x && x.id === id);
+      if (g) {
+        g.removido_em = iso;
+        const t = Store.data.third.find((x) => x && x.gastoId === id);
+        if (t) g._third = t;
+        gravarGastos(l);
+      }
+      const t2 = Store.data.third.find((x) => x && x.gastoId === id);
+      if (t2) Store.removeThird(t2.id);
+      await supa("/rest/v1/gastos_par?id=eq." + encodeURIComponent(id), {
+        method: "PATCH",
+        body: JSON.stringify({ removido_em: iso })
+      });
+      return true;
+    },
+    /* desfaz a exclusão (o "Desfazer" do toast) — e ressuscita a third */
+    async restaurarGasto(id) {
+      const l = lerGastos();
+      const g = l.find((x) => x && x.id === id);
+      if (g) {
+        g.removido_em = null;
+        if (g._third) {
+          const salva = g._third;
+          delete g._third;
+          if (!Store.data.third.find((x) => x && x.id === salva.id))
+            Store.addThird(salva);
+        }
+        gravarGastos(l);
+      }
+      await supa("/rest/v1/gastos_par?id=eq." + encodeURIComponent(id), {
+        method: "PATCH",
+        body: JSON.stringify({ removido_em: null })
+      });
+      return true;
+    },
+
+    /* pago/não pago — monótono nos DOIS lados: open → paid, sem voltar */
+    async pagarGasto(id, pago) {
+      const l = lerGastos();
+      const g = l.find((x) => x && x.id === id);
+      const patch = pago
+        ? { status: "paid", pago_em: (g && g.data) || new Date().toISOString().slice(0, 10) }
+        : { status: "open", pago_em: null };
+      if (g) {
+        g.status = patch.status;
+        g.pago_em = patch.pago_em;
+        gravarGastos(l);
+      }
+      await supa("/rest/v1/gastos_par?id=eq." + encodeURIComponent(id), {
+        method: "PATCH",
+        body: JSON.stringify(patch)
+      });
+      return true;
+    },
+
+    /* O DONO: cada gasto vira (ou ADOPTA) um registro em 👥 Terceiros.
+       Adoção = mesmo VALOR e data ±3 dias com o nome dela compatível —
+       os gastos que ele já digitou à mão viram o MESMO registro (nada de
+       digitar de novo, nada de duplicar). Roda DENTRO do puxar. */
+    espelharLocal() {
+      const p = Store.par.ativo();
+      if (!p || !Store.par.souDono(p)) return null;
+      const nomeEla = semAcento(p.nome_parceiro);
+      const gs = lerGastos().filter((g) => g && g.par_id === p.id);
+      let criados = 0,
+        adotados = 0,
+        pagos = 0,
+        apagados = 0;
+
+      gs.forEach(function (g) {
+        /* gasto cancelado (qualquer lado) → some da third espelhada */
+        if (g.removido_em) {
+          const t0 = Store.data.third.find((x) => x && x.gastoId === g.id);
+          if (t0) {
+            Store.removeThird(t0.id);
+            apagados++;
+          }
+          return;
+        }
+        let t = Store.data.third.find((x) => x && x.gastoId === g.id);
+        if (!t) {
+          /* procura um registro que EU já digitei com o mesmo valor/data */
+          const alvo = Store.data.third.find(function (x) {
+            if (!x || x.gastoId || x.dir === "devo") return false;
+            if (Number(x.amount) !== Number(g.valor)) return false;
+            if (diasEntre(x.date, g.data) > 3) return false;
+            /* nome precisa combinar (ou não tem nome marcado) */
+            const nome = semAcento(x.person);
+            if (nomeEla && nome && nome.indexOf(nomeEla) < 0 && nomeEla.indexOf(nome) < 0)
+              return false;
+            return true;
+          });
+          if (alvo) {
+            const patch = { gastoId: g.id };
+            if (g.cartao_id && !alvo.cardId) patch.cardId = g.cartao_id;
+            Store.updateThird(alvo.id, patch);
+            t = Store.thirdItem(alvo.id);
+            adotados++;
+          } else {
+            t = Store.addThird({
+              person: p.nome_parceiro || "Compartilhado",
+              amount: Math.round(Number(g.valor) || 0),
+              date: g.data,
+              boughtAt: g.data,
+              cardId: g.cartao_id || null,
+              note: g.nota || "",
+              status: g.status === "paid" ? "paid" : "open",
+              paidAt: g.status === "paid" ? g.data : null,
+              gastoId: g.id
+            });
+            criados++;
+          }
+        }
+        /* pago do lado dela → espelha aqui */
+        if (g.status === "paid" && t && t.status !== "paid") {
+          Store.updateThird(t.id, { status: "paid", paidAt: t.paidAt || g.data });
+          pagos++;
+        }
+      });
+      if (criados || adotados || pagos || apagados)
+        return { criados: criados, adotados: adotados, pagos: pagos, apagados: apagados };
+      return null;
+    },
+
+    /* O DONO: eu marquei como pago no Terceiros → manda pro gasto. (O
+       caminho servidor → local é o `espelharLocal` acima.) */
+    async enviarGastos() {
+      const p = Store.par.ativo();
+      if (!p) return 0;
+      const gs = lerGastos();
+      let n = 0;
+      const pend = Store.data.third.filter((t) => t && t.gastoId && t.status === "paid");
+      for (let i = 0; i < pend.length; i++) {
+        const g = gs.find((x) => x && x.id === pend[i].gastoId);
+        if (!g || g.removido_em || g.status === "paid") continue;
+        g.status = "paid";
+        g.pago_em = g.data || new Date().toISOString().slice(0, 10);
+        await supa("/rest/v1/gastos_par?id=eq." + encodeURIComponent(g.id), {
+          method: "PATCH",
+          body: JSON.stringify({ status: "paid", pago_em: g.pago_em })
+        });
+        n++;
+      }
+      if (n) gravarGastos(gs);
+      return n;
     }
   };
 

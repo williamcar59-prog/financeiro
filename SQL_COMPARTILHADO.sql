@@ -155,3 +155,12 @@ grant select, insert, update, delete on public.pares to authenticated;
 grant select, insert, update, delete on public.gastos_par to authenticated;
 
 -- pronto: as tabelas existem e só vocês dois enxergam os próprios dados.
+
+-- =====================================================================
+-- v1.19.0 — ESPPELHO AUTOMÁTICO + CARTÕES MÚLTIPLOS
+-- (rodar UMA vez; seguro rodar de novo — é idempotente)
+-- =====================================================================
+-- cada gasto precisa dizer em QUAL dos cartões compartilhados ele foi feito
+-- (é o que desconta do "Disponível" do cartão certo e colore o Terceiros)
+alter table public.gastos_par
+  add column if not exists cartao_id text;

@@ -1214,3 +1214,85 @@ body.nao-logado #app { display: none; }
 .par-acoes { margin-top: 10px; }
 .par-acoes .btn { width: 100%; }
 .par-card .btn.small { font-size: 13px; padding: 9px 12px; }
+
+/* ============ v1.19.0: 🤝 cartões múltiplos + gastos compartilhados ============ */
+.par-checks { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.par-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  padding: 11px 12px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.par-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: #10b981;
+  flex: 0 0 auto;
+}
+.par-check span { flex: 1; line-height: 1.35; }
+.par-check:has(input:checked) {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.07);
+}
+.par-gastos {
+  text-align: left;
+  margin-top: 14px;
+  border-top: 1px dashed var(--line);
+  padding-top: 4px;
+}
+.par-gastos-t { margin-top: 8px; }
+.par-gasto-resumo {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.par-gasto-resumo b { color: var(--ink); }
+.par-gasto {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+}
+.pg-main { flex: 1; min-width: 0; }
+.pg-t {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pg-s { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.pg-btns { display: flex; align-items: center; gap: 6px; }
+.pg-del {
+  border: none;
+  background: rgba(239, 68, 68, 0.1);
+  color: #dc2626;
+  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.pill.mirror-pill {
+  background: rgba(59, 130, 246, 0.15);
+  color: #1d4ed8;
+  border-color: transparent;
+}
