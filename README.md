@@ -122,7 +122,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 📈 Onde entrou o dinheiro | Ranking das **entradas** por categoria com % do total — é ali que aparece quanto rendeu o cofrinho |
 | 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, e **🍽️ contas divididas (iFood etc.)** com resumo do mês |
 | 🤝 Contas divididas | Dentro do lançamento: marca **"essa conta foi dividida"**, o app lança o valor **inteiro** e cobra **a metade da outra pessoa** em Terceiros — no fim do mês é um toque em **"Marcar todos como devolvidos"**. **Ao receber o link da divisão**: sua metade vira lançamento e a outra metade aparece em **💸 Devo** (v1.16.0) |
-| 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) |
+| 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem) |
 | 📊 Relatórios | Gráfico de 6 meses, ranking de categorias, médias, **filtro por categoria (com detalhe mês a mês)** e **⚖️ comparação de dois meses lado a lado** |
 | 🎯 Orçamento | **Limite por categoria no mês** (ex.: R$ 800 no mercado) com barra de progresso e **aviso quando chega perto ou estoura** |
 | 🔁 Contas fixas | Aluguel, luz, internet, assinaturas **e também entradas** (salário, rendimento): cadastro uma vez e o app **lança sozinho todo mês**, no dia marcado + lembrete de vencimento de fatura |
@@ -747,16 +747,18 @@ total está escrito em dois lugares.
 > no mês do vencimento. Depois toque em **📤 Compartilhar com terceiro** e veja
 > o `cf=` no link.
 
-### 🤝 Cartão compartilhado — duas contas, um convite (v1.17.0 → v1.19.0)
+### 🤝 Cartão compartilhado — duas contas, um convite (v1.17.0 → v1.20.0)
 
 **As 3 fases do recurso que elimina o compartilhamento manual de
 link/QR:** vincular **duas contas do app** para que os gastos que a outra
 pessoa fizer **no seu cartão** apareçam sozinhos nos seus **👥 Terceiros**.
 
-> ✅ **v1.17.0 faz o VÍNCULO, v1.18.0 mostra o LIMITE do cartão e a
+> ✅ **v1.17.0 faz o VÍNCULO, v1.18.0 mostra o LIMITE do cartão, a
 > v1.19.0 ESPELHA OS GASTOS sozinho** — com **vários cartões** marcados,
 > **importação** dos lançamentos que ela já tinha e **adoção** dos que
-> você já digitou à mão (sem duplicar nada).
+> você já digitou à mão (sem duplicar nada) — **e a v1.20.0 é o
+> LANÇAMENTO AUTOMÁTICO**: o lançamento normal dela com o cartão 🤝 já
+> vira gasto do vínculo, sem passar pela engrenagem ⚙️.
 
 **Como funciona (dois lados, cada um com a SUA conta):**
 
@@ -790,6 +792,25 @@ pessoa fizer **no seu cartão** apareçam sozinhos nos seus **👥 Terceiros**.
      Desfazer**);
    - o gasto espelhado **desconta do Disponível** do cartão certo
      (`cartao_id` em `gastos_par`).
+7. **(v1.20 — lançamento automático)** Ela **não precisa mais da
+   engrenagem ⚙️**: basta **＋ Novo lançamento normal** escolhendo o
+   cartão 🤝 que o gasto vai pro vínculo **sozinho** (na hora de salvar
+   e em toda sincronização). O que já estava lançado **entra todo na
+   primeira sincronização**. Na lista de Cartões o cartão compartilhado
+   aparece com a pill **🤝 compartilhado**:
+   - **se ela já tem o mesmo cartão** (mesmos 4 últimos dígitos) o app
+     **marca o dela** — nada é duplicado, e o cartão continua editável
+     (só ganha o aviso "lançar normalmente já manda o gasto pro vínculo");
+   - **se ela não tem**, nasce uma **cópia com selo 🤝** — folha de
+     **só leitura** (nome, limite e fechamento vêm do dono a cada
+     sincronização) com o recado *"É só lançar normalmente que o gasto
+     aparece no app dele sozinho"*;
+   - **editar** o lançamento atualiza o gasto (**PATCH**); **trocar o
+     cartão 🤝 por um pessoal** tira o gasto do compartilhamento e
+     desmarca o lançamento; **parcelas** viram um gasto por parcela;
+   - **sem duplicar**: um lançamento com o mesmo valor/data de um gasto
+     já existente **adoção** nele em vez de criar outro (1 requisição em
+     lote para a fila inteira, com trava contra puxar duplo).
 
 **Abre direto pelo QR:** o link do convite é
 `…/#/par?c=XXXXXX` — quem escaneia cai numa tela já com o **código
@@ -810,7 +831,8 @@ SQL Editor → colar `SQL_COMPARTILHADO.sql` → Run). Sem ele o app avisa
 *"Serviço de vínculo não configurado no banco ainda"* e o resto funciona
 normal. **A v1.19.0 acrescenta um bloco no fim do mesmo arquivo**
 (`alter table … add column if not exists cartao_id text`) — rode-o também
-uma vez; é seguro rodar de novo.
+uma vez; é seguro rodar de novo. **A v1.20.0 NÃO precisa de SQL novo**:
+usa as mesmas tabelas da v1.19.
 
 > 🔎 Para conferir: Ajustes → 🤝 → **＋ Criar convite** (nome "Ana") →
 > copie o código. Abra o app **de outra conta** (ou o modo privado do

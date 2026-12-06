@@ -1424,6 +1424,22 @@
       /cartao_id/.test(String(e.message || ""))
     );
   }
+  /* PATCH de um gasto; se o SQL da v1.19 não rodou (coluna cartao_id
+     ausente), repete SEM ela em vez de falhar. */
+  async function patchGasto(id, patch) {
+    const url = "/rest/v1/gastos_par?id=eq." + encodeURIComponent(id);
+    try {
+      return await supa(url, { method: "PATCH", body: JSON.stringify(patch) });
+    } catch (e) {
+      if (patch.cartao_id === undefined || !semColunaCartao(e)) throw e;
+      const sem = Object.assign({}, patch);
+      delete sem.cartao_id;
+      return await supa(url, { method: "PATCH", body: JSON.stringify(sem) });
+    }
+  }
+  /* trava da varredura automática (v1.20): dois puxares seguidos não
+     podem criar o mesmo gasto em paralelo */
+  let varreduraGastos = false;
 
   Store.par = {
     /* resumo do último espelho ("2 novo(s) · 1 adotado(s)") — só leitura */
@@ -1453,6 +1469,11 @@
           ")&select=*&order=criado_em"
       );
       gravarPares(Array.isArray(linhas) ? linhas : []);
+      /* v1.20: o cartão 🤝 passa a existir nos cartões DELA (local, sem
+         rede) — antes da varredura de lançamentos logo abaixo. */
+      try {
+        Store.par.espelharCartoes();
+      } catch (e) {}
       /* v1.19: baixa os gastos compartilhados e espelha no Terceiros ANTES
          de reenviar a projeção — assim o "usado" do cartão já sai com estes
          gastos. Falha aqui NÃO derruba a sincronização. */
@@ -1470,6 +1491,11 @@
           Store.par.resumoEspelho = "";
         }
         await Store.par.enviarGastos();
+      } catch (e) {}
+      /* v1.20: meus lançamentos no cartão 🤝 viram gasto SOZINHOS (varre a
+         fila inteira em lote; no aparelho do dono é no-op). */
+      try {
+        await Store.par.enviarMeusGastos();
       } catch (e) {}
       /* v1.18: se eu sou o dono e o cartão mudou desde a última vez,
          reempurra a projeção. Falha aqui NÃO derruba a sincronização. */
@@ -1561,6 +1587,94 @@
       const c = p && p.cartao;
       if (Array.isArray(c)) return c;
       return c && c.id ? [c] : [];
+    },
+
+    /* ================ v1.20: o cartão 🤝 nos cartões DELA ================
+       O cartão compartilhado passa a existir no aparelho da PARCEIRA,
+       com o selo — assim ela escolhe ele no "Pago com" do lançamento
+       normal e o gasto sincroniza sozinho (sem a engrenagem ⚙️).
+       - se ela JÁ tem o cartão (mesmos 4 últimos dígitos, crédito) →
+         marca o DELA com `par` (id do cartão do dono): nada duplicado;
+       - senão cria a cópia a partir da projeção, com `parCriado` —
+         cartão novo aqui é só leitura (os dados vêm do dono).
+       `par` é a ponte: o gasto leva o id do cartão DO DONO, então o
+       Disponível dele desconta direito. Se o dono tirar o cartão da
+       lista, o marcador some (o cartão dela fica). Só roda no aparelho
+       da parceira — no do dono é no-op. */
+    espelharCartoes() {
+      const p = Store.par.ativo();
+      const souDona = !!(p && Store.par.souDono(p));
+      const projs = p && !souDona ? Store.par.cartoes(p) : [];
+      const porId = {};
+      projs.forEach((c) => {
+        if (c && c.id) porId[c.id] = c;
+      });
+      const marcados = {};
+      let mudou = false;
+      Store.data.cards.forEach(function (c) {
+        if (!c) return;
+        if (c.par) {
+          const pr = porId[c.par];
+          if (!pr) {
+            /* saiu da lista do dono → tira o selo (o cartão continua) */
+            delete c.par;
+            delete c.parCriado;
+            mudou = true;
+            return;
+          }
+          marcados[c.par] = true;
+          /* cópia nossa: acompanha a projeção (nome, limite, fechamento) */
+          if (c.parCriado) {
+            const novo = {
+              name: pr.nome,
+              final: pr.final,
+              limit: pr.limite,
+              closing: pr.fecha,
+              due: pr.vence,
+              color: pr.cor
+            };
+            Object.keys(novo).forEach(function (k) {
+              if (novo[k] !== undefined && novo[k] !== null && c[k] !== novo[k]) {
+                c[k] = novo[k];
+                mudou = true;
+              }
+            });
+          }
+          return;
+        }
+        if (!projs.length || Store.cardKind(c) !== "credito") return;
+        /* é o MESMO cartão dela? (mesmos 4 últimos dígitos) */
+        const fin = String(c.final || "").replace(/\D/g, "");
+        const alvo = fin
+          ? projs.find(
+              (pr) => !marcados[pr.id] && pr.final && String(pr.final) === fin
+            )
+          : null;
+        if (alvo) {
+          c.par = alvo.id;
+          marcados[alvo.id] = true;
+          mudou = true;
+        }
+      });
+      /* o que sobrou sem cartão local vira cópia nova, já com o selo */
+      projs.forEach(function (pr) {
+        if (marcados[pr.id]) return;
+        Store.data.cards.push({
+          id: "card_" + Store.uid(),
+          kind: "credito",
+          name: pr.nome || "Cartão compartilhado",
+          final: pr.final || "",
+          limit: Number(pr.limite) || 0,
+          closing: Math.min(Number(pr.fecha) || 1, 28),
+          due: Math.min(Number(pr.vence) || 10, 28),
+          color: pr.cor || "",
+          par: pr.id,
+          parCriado: true
+        });
+        marcados[pr.id] = true;
+        mudou = true;
+      });
+      if (mudou) persist();
     },
 
     /* o dono MARCA (ou desmarca) os cartões que ela passa a ver */
@@ -1672,12 +1786,40 @@
         .map((id) => Store.transactions().find((t) => t && t.id === id))
         .filter((t) => t && !t.gastoId);
       if (!alvos.length) return [];
-      const linhas = alvos.map((t) => ({
+      /* v1.20: já existe gasto da ENGENAGEM com este valor+data e sem
+         dono? Liga nele em vez de criar em duplicidade. (O `cartao_id`
+         que faltar é preenchido sozinho na próxima varredura.) */
+      const usados = {};
+      Store.transactions().forEach((t) => {
+        if (t && t.gastoId) usados[t.gastoId] = true;
+      });
+      const gs = lerGastos();
+      const criar = [];
+      alvos.forEach(function (t) {
+        const data = t.boughtAt || t.date;
+        const irmao = gs.find(
+          (x) =>
+            x &&
+            x.par_id === parId &&
+            !x.removido_em &&
+            !usados[x.id] &&
+            Number(x.valor) === Number(t.amount) &&
+            diasEntre(x.data, data) <= 3
+        );
+        if (irmao) {
+          usados[irmao.id] = true;
+          Store.updateTx(t.id, { gastoId: irmao.id });
+          return;
+        }
+        criar.push(t);
+      });
+      if (!criar.length) return [];
+      const linhas = criar.map((t) => ({
         id: uuidGasto(),
         par_id: parId,
         autor: vivo.user_id,
         valor: Math.round(Number(t.amount) || 0),
-        data: t.date,
+        data: t.boughtAt || t.date,
         nota: String(t.note || "").slice(0, 80) || "importado do app",
         cartao_id: cartaoId || null
       }));
@@ -1704,7 +1846,7 @@
         if (!l.some((x) => x.id === g.id)) l.push(g);
       });
       gravarGastos(l);
-      alvos.forEach((t, i) => {
+      criar.forEach((t, i) => {
         if (novos[i]) Store.updateTx(t.id, { gastoId: novos[i].id });
       });
       return novos;
@@ -1862,6 +2004,159 @@
       }
       if (n) gravarGastos(gs);
       return n;
+    },
+
+    /* ================ v1.20: lançamento automático (parceira) ============
+       TODOS os meus lançamentos no cartão compartilhado viram gasto
+       SOZINHOS: ela lança pelo ＋ normal, escolhe o cartão 🤝 e esquece —
+       sem a engrenagem ⚙️. Pega também os que já estavam no app (entram
+       todos na primeira sincronização).
+       Idempotente: lançamento com `gastoId` não recria; reaproveita gasto
+       órfão da engrenagem (mesmo valor + data ±3 dias); atualiza o que
+       mudou no lançamento; se o cartão virou pessoal, o gasto sai do
+       compartilhamento. POST em lote — a fila inteira em 1 requisição.
+       Só no aparelho da parceira (no do dono é no-op). Roda dentro do
+       puxar() e depois de salvar um lançamento. */
+    async enviarMeusGastos() {
+      if (varreduraGastos) return 0;
+      const p = Store.par.ativo();
+      if (!p || Store.par.souDono(p)) return 0;
+      const projs = Store.par.cartoes(p);
+      if (!projs.length) return 0;
+      varreduraGastos = true;
+      try {
+        const porId = {};
+        projs.forEach((c) => {
+          if (c && c.id) porId[c.id] = c;
+        });
+        const txs = Store.data.transactions;
+        /* gastos que JÁ têm dono (lançamento marcado) — não reusa */
+        const usados = {};
+        txs.forEach((t) => {
+          if (t && t.gastoId) usados[t.gastoId] = true;
+        });
+        const gs = lerGastos();
+        const criar = [];   /* linhas novas → 1 POST em lote */
+        const tags = [];    /* {tx, gasto} → marcar depois do POST */
+        const patches = []; /* {id, patch, g} → lançamento mudou */
+        const fora = [];    /* {id, tx} → cartão virou pessoal */
+
+        for (let i = 0; i < txs.length; i++) {
+          const t = txs[i];
+          if (!t || t.type !== "out") continue;
+          const c = Store.card(t.cardId);
+          const projId = c && c.par ? c.par : porId[t.cardId] ? t.cardId : null;
+          const data = t.boughtAt || t.date;
+          if (t.gastoId) {
+            const g = gs.find((x) => x && x.id === t.gastoId);
+            if (!g) continue;
+            if (!projId) {
+              /* apontou p/ cartão PESSOAL → o gasto sai do
+                 compartilhamento; desmarca o lançamento para ele voltar a
+                 sincronizar se o cartão 🤝 voltar. (Sem cartão nenhum —
+                 ela apagou o registro — mantém o gasto como está.) */
+              if (c && !g.removido_em) fora.push({ id: g.id, tx: t.id });
+              continue;
+            }
+            const patch = {};
+            if (Number(g.valor) !== Number(t.amount)) patch.valor = t.amount;
+            if (g.data !== data) patch.data = data;
+            if (String(g.nota || "") !== String(t.note || "")) patch.nota = t.note || null;
+            if ((g.cartao_id || null) !== projId) patch.cartao_id = projId;
+            if (Object.keys(patch).length) patches.push({ id: g.id, patch: patch, g: g });
+            continue;
+          }
+          if (!projId) continue;
+          /* já existe gasto da ENGENAGEM com este valor+data e sem dono?
+             Liga nele em vez de criar em duplicidade */
+          const irmao = gs.find(
+            (x) =>
+              x &&
+              x.par_id === p.id &&
+              !x.removido_em &&
+              !usados[x.id] &&
+              Number(x.valor) === Number(t.amount) &&
+              diasEntre(x.data, data) <= 3
+          );
+          if (irmao) {
+            usados[irmao.id] = true;
+            tags.push({ tx: t.id, gasto: irmao.id });
+            continue;
+          }
+          criar.push({
+            id: uuidGasto(),
+            par_id: p.id,
+            valor: Math.round(Number(t.amount) || 0),
+            data: data,
+            nota: String(t.note || "").slice(0, 80) || null,
+            cartao_id: projId,
+            _tx: t.id
+          });
+        }
+
+        /* o que mudou no lançamento → PATCH (um por um; falha de rede
+           não derruba: o próximo puxar tenta de novo) */
+        for (let i = 0; i < patches.length; i++) {
+          const it = patches[i];
+          Object.assign(it.g, it.patch);
+          try {
+            await patchGasto(it.id, it.patch);
+          } catch (e) {}
+        }
+        if (patches.length) gravarGastos(gs);
+
+        /* POST em lote: a fila inteira em 1 requisição */
+        if (criar.length) {
+          const vivo = await sessaoViva();
+          const linhas = criar.map((r) => ({
+            id: r.id,
+            par_id: r.par_id,
+            autor: vivo.user_id,
+            valor: r.valor,
+            data: r.data,
+            nota: r.nota,
+            cartao_id: r.cartao_id
+          }));
+          let resp;
+          try {
+            resp = await supa("/rest/v1/gastos_par", {
+              method: "POST",
+              headers: { Prefer: "return=representation" },
+              body: JSON.stringify(linhas)
+            });
+          } catch (e) {
+            /* SQL da v1.19 ainda não rodou → cria sem o cartão */
+            if (!semColunaCartao(e)) throw e;
+            linhas.forEach((r) => delete r.cartao_id);
+            resp = await supa("/rest/v1/gastos_par", {
+              method: "POST",
+              headers: { Prefer: "return=representation" },
+              body: JSON.stringify(linhas)
+            });
+          }
+          const salvos = Array.isArray(resp) ? resp : [];
+          const l = lerGastos();
+          criar.forEach(function (r, i) {
+            const salvo = salvos[i] || r;
+            if (!l.some((x) => x.id === salvo.id)) l.push(salvo);
+            tags.push({ tx: r._tx, gasto: salvo.id });
+          });
+          gravarGastos(l);
+        }
+
+        tags.forEach((tg) => Store.updateTx(tg.tx, { gastoId: tg.gasto }));
+
+        /* saiu do cartão compartilhado → apaga o gasto dos dois lados */
+        for (let i = 0; i < fora.length; i++) {
+          try {
+            await Store.par.removerGasto(fora[i].id);
+            Store.updateTx(fora[i].tx, { gastoId: null });
+          } catch (e) {}
+        }
+        return tags.length + fora.length;
+      } finally {
+        varreduraGastos = false;
+      }
     }
   };
 

@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.19.0";
+  const APP_VERSION = "1.20.0";
   const BUILD_DATE = "05/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -100,7 +100,9 @@
   function destLabel(t) {
     if (t.cardId) {
       const c = Store.card(t.cardId);
-      return c ? c.name + (c.final ? " •" + c.final : "") : "Cartão";
+      return c
+        ? c.name + (c.final ? " •" + c.final : "") + (c.par ? " 🤝" : "")
+        : "Cartão";
     }
     if (t.accId) {
       const a = Store.account(t.accId);
@@ -285,26 +287,39 @@
      EXCLUSÃO COM "DESFAZER" (guarda uma cópia antes de apagar)
      ===================================================================== */
   function excluirTxCopia(copia, gid, tudo) {
+    /* v1.20 - o lançamento era num cartão 🤝 (tinha gasto no vínculo)?
+       Excluir AQUI apaga o gasto dos DOIS lados; o "Desfazer" traz os
+       dois de volta. Mesma regra do botão 🗑 dos Terceiros. */
+    const espelhar = function (x) {
+      if (x && x.gastoId) Store.par.removerGasto(x.gastoId).catch(function () {});
+    };
+    const desfazerGasto = function (x) {
+      if (x && x.gastoId) Store.par.restaurarGasto(x.gastoId).catch(function () {});
+    };
     if (tudo) {
       const itens = Store.txGroup(gid).map((x) => Object.assign({}, x));
       Store.removeTxGroup(gid);
+      itens.forEach(espelhar);
       render();
       toast(itens.length + " parcela(s) excluída(s)", () => {
         itens.forEach(Store.restoreTx);
+        itens.forEach(desfazerGasto);
         render();
         toast("Exclusão desfeita ✓");
       });
       return;
     }
-    /* v1.15.0 — se o lançamento tinha cobrança vinculada, ela some junto
+    /* v1.15.0 - se o lançamento tinha cobrança vinculada, ela some junto
        e volta no desfazer (os dois são restaurados) */
     const vinc = splitDoTx(copia.id);
     if (vinc) Store.removeThird(vinc.id);
     Store.removeTx(copia.id);
+    espelhar(copia);
     render();
     toast(vinc ? "Lançamento e cobrança excluídos" : "Lançamento excluído", () => {
       Store.restoreTx(copia);
       if (vinc) Store.restoreThird(vinc);
+      desfazerGasto(copia);
       render();
       toast("Exclusão desfeita ✓");
     });
@@ -539,6 +554,9 @@
       if (inv.others) extra = '<span class="pill parcela">terceiros ' + fmt(inv.others) + "</span>";
       val = fmt(inv.total);
     }
+    /* v1.20: o cartão compartilhado (marcado ou materializado aqui) avisa
+       na lista — é ele que leva os lançamentos dela pro vínculo sozinho */
+    if (c.par) extra = '<span class="pill par-pill">🤝 compartilhado</span>' + extra;
     return (
       '<div class="row-item" data-act="edit-card" data-id="' + c.id + '">' +
       '<div class="row-ico">' + tipo.ico + "</div>" +
@@ -943,9 +961,13 @@
   function pagaveis() {
     return Store.cards().filter((c) => Store.cardKind(c) !== "emprestimo");
   }
-  /* nome do cartão com o ícone do tipo (listas de destino) */
+  /* nome do cartão com o ícone do tipo (listas de destino) — o 🤝 marca
+     o cartão compartilhado (v1.20) nas listas de escolha */
   function cardLabel(c) {
-    return cardTipo(c).ico + " " + c.name + (c.final ? " •" + c.final : "");
+    return (
+      cardTipo(c).ico + " " + c.name + (c.final ? " •" + c.final : "") +
+      (c.par ? " 🤝" : "")
+    );
   }
   /* ícone + nome do tipo, para o rosto do cartão, as seções e as listas */
   function cardTipo(c) {
@@ -2816,6 +2838,11 @@
     openSheet(
       '<h2 id="cardTitle">' + (c ? "Editar " : "Novo ") +
       (k === "vale" ? "vale" : k === "emprestimo" ? "empréstimo" : "cartão") + "</h2>" +
+      /* v1.20 — cartão DELA que bate com o compartilhado: continua
+         editável, mas avisa que os lançamentos sincronizam sozinhos */
+      (c && c.par && !c.parCriado
+        ? '<div class="par-card-aviso">🤝 Compartilhado — lançar normalmente com este cartão já manda o gasto pro vínculo sozinho.</div>'
+        : "") +
       '<form data-form="card" data-id="' + (c ? c.id : "") + '">' +
       '<div class="field"><label>Nome</label><input name="name" placeholder="Ex.: Nubank, VR da empresa, Financiamento do carro..." value="' +
       esc(c ? c.name : "") + '" required></div>' +
@@ -2838,6 +2865,29 @@
       "</div></form>"
     );
     syncCardForm($("#modal-root form"));
+  }
+
+  /* v1.20 — cartão 🤝 que NASCEU do compartilhamento (cópia da projeção):
+     folha de SOMENTE LEITURA — nome, limite e fechamento vêm do dono a
+     cada sincronização. O recado principal: lançamento normal com este
+     cartão vira gasto do vínculo SOZINHO, sem a engrenagem ⚙️. */
+  function parCardInfoSheet(c) {
+    const p = Store.par.ativo();
+    const proj = p
+      ? Store.par.cartoes(p).find((x) => x && x.id === c.par)
+      : null;
+    const nome = p ? parNome(p) : "quem convidou";
+    openSheet(
+      '<h2>🤝 ' + esc(c.name) + (c.final ? " •" + esc(c.final) : "") + "</h2>" +
+      '<div class="par-card-info">' +
+      "<p>Cartão <b>compartilhado com " + esc(nome) +
+      "</b> — limite, fechamento e vencimento vêm dele: por aqui não dá para editar.</p>" +
+      "<p>💡 <b>É só lançar normalmente</b> (＋, escolhendo este cartão) que o " +
+      "gasto aparece no app dele <b>sozinho</b> — sem a engrenagem ⚙️.</p>" +
+      "</div>" +
+      (proj ? parCartaoView(proj) : "") +
+      '<div class="form-actions"><button class="btn ghost" data-act="close-modal">Fechar</button></div>'
+    );
   }
 
   /* =====================================================================
@@ -3365,7 +3415,12 @@
       (gs.length
         ? '<div class="par-gasto-resumo"><span>Em aberto <b>' + fmt(aberto) +
           "</b></span><span>Pago <b>" + fmt(pago) + "</b></span></div>" + itens
-        : '<p class="par-dica">Nenhum gasto no cartão compartilhado ainda.</p>') +
+        : '<p class="par-dica">' +
+          (dono
+            ? "Nenhum gasto no cartão compartilhado ainda."
+            : "Nenhum gasto ainda — é só lançar normalmente com o cartão 🤝 " +
+              "que ele entra aqui <b>sozinho</b>.") +
+          "</p>") +
       (dono
         ? ""
         : '<div class="bk-btns share-btns">' +
@@ -3373,7 +3428,10 @@
           '">＋ Lançar gasto</button>' +
           '<button class="btn ghost small" data-act="par-gasto-importar" data-par="' + esc(p.id) +
           '">📥 Importar</button>' +
-          "</div>") +
+          "</div>" +
+          '<p class="par-dica par-auto">💡 Sem estes botões também funciona: ' +
+          "o lançamento normal (＋) feito com o cartão <b>🤝 compartilhado</b> " +
+          "já vira gasto aqui sozinho.</p>") +
       (Store.par.resumoEspelho
         ? '<div class="par-dica">🔄 Espelho: ' + esc(Store.par.resumoEspelho) + "</div>"
         : "") +
@@ -4523,7 +4581,14 @@
     },
 
     "new-card"() { cardSheet(null); },
-    "edit-card"(el) { cardSheet(el.dataset.id); },
+    "edit-card"(el) {
+      const c = Store.card(el.dataset.id);
+      /* v1.20 — cópia que NASCEU do compartilhamento: só leitura, os
+         dados vêm do dono. (O cartão DELA que foi marcado continua
+         editável normal — só ganha o aviso no rodapé.) */
+      if (c && c.parCriado) return parCardInfoSheet(c);
+      cardSheet(el.dataset.id);
+    },
     "del-card"(el) {
       const c = Store.card(el.dataset.id);
       if (!c) return;
@@ -5239,6 +5304,10 @@
     }
     closeSheet();
     render();
+    /* v1.20 - lançamento num cartão 🤝: manda pro vínculo JÁ, sem esperar
+       a próxima sincronização (se falhar, o puxar de repente repete) */
+    if (base.cardId && Store.par && Store.par.enviarMeusGastos)
+      Store.par.enviarMeusGastos().catch(function () {});
     const aviso = avisoOrcamento(base);
     if (aviso) setTimeout(() => toast(aviso), 1500);
   }
