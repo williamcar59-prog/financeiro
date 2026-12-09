@@ -1441,6 +1441,35 @@
      podem criar o mesmo gasto em paralelo */
   let varreduraGastos = false;
 
+  /* ===================== v1.22: auxiliares ========================== */
+  /* como EU chamo a outra pessoa neste vínculo */
+  function nomeParLocal(p) {
+    if (!p) return "";
+    const s = readSession();
+    const souD = !!(s && p.dono === s.user_id);
+    return String((souD ? p.nome_parceiro : p.nome_dono) || "").trim();
+  }
+  /* o nome bate com a pessoa do vínculo? ("Ana" e "Ana Souza" valem) */
+  function batePessoa(a, b) {
+    const x = semAcento(a);
+    const y = semAcento(b);
+    if (!x || !y) return false;
+    return x.indexOf(y) >= 0 || y.indexOf(x) >= 0;
+  }
+  function uidAtual() {
+    const s = readSession();
+    return s ? s.user_id : null;
+  }
+  /* o cartão com este id é o cartão 🤝 neste aparelho? (dono: id direto;
+     parceira: o cartão local marcado com `par` apontando pra projeção) */
+  function cardEhPar(p, id) {
+    if (!p || !id) return false;
+    if (Store.par.souDono(p))
+      return Store.par.cartoes(p).some((c) => c && c.id === id);
+    const c = Store.card(id);
+    return !!(c && c.par);
+  }
+
   Store.par = {
     /* resumo do último espelho ("2 novo(s) · 1 adotado(s)") — só leitura */
     resumoEspelho: "",
@@ -1497,6 +1526,37 @@
       try {
         await Store.par.enviarMeusGastos();
       } catch (e) {}
+      /* v1.22: cada um na sua aba — gasto vira LANÇAMENTO na parceira e
+         terceiro do dono (feito no cartão 🤝) vira gasto; roda antes do
+         reenvio da projeção para o "usado" já sair certo. */
+      const partes2 = [];
+      try {
+        const rl = Store.par.espelharLancamentos();
+        if (rl) {
+          if (rl.criados) partes2.push(rl.criados + " lançamento(s)");
+          if (rl.ligados) partes2.push(rl.ligados + " ligado(s)");
+          if (rl.atualizados) partes2.push(rl.atualizados + " atualizado(s)");
+          if (rl.apagados) partes2.push(rl.apagados + " excluído(s)");
+        }
+      } catch (e) {}
+      try {
+        await Store.par.enviarMeusTerceiros();
+      } catch (e) {}
+      /* v1.22: conta dividida com a pessoa do vínculo chega sozinha */
+      try {
+        const divs = await Store.par.puxarDivisoes();
+        const rd = Store.par.espelharDivisoes(divs);
+        if (rd) {
+          if (rd.criados) partes2.push(rd.criados + " dividida(s)");
+          if (rd.ligados) partes2.push(rd.ligados + " vinculada(s)");
+          if (rd.atualizados) partes2.push(rd.atualizados + " atualizada(s)");
+          if (rd.apagados) partes2.push(rd.apagados + " removida(s)");
+        }
+      } catch (e) {}
+      if (partes2.length)
+        Store.par.resumoEspelho =
+          (Store.par.resumoEspelho ? Store.par.resumoEspelho + " · " : "") +
+          partes2.filter(Boolean).join(" · ");
       /* v1.18: se eu sou o dono e o cartão mudou desde a última vez,
          reempurra a projeção. Falha aqui NÃO derruba a sincronização. */
       try {
@@ -1774,6 +1834,11 @@
       const l = lerGastos();
       if (!l.some((g) => g.id === salvo.id)) l.push(salvo);
       gravarGastos(l);
+      /* v1.22: o espelho para 👥 Terceiros roda NA HORA (antes só rodava
+         dentro do puxar — o gasto ficava "presa" na engrenagem ⚙️) */
+      try {
+        Store.par.espelharLocal();
+      } catch (e) {}
       return salvo;
     },
 
@@ -1849,6 +1914,10 @@
       criar.forEach((t, i) => {
         if (novos[i]) Store.updateTx(t.id, { gastoId: novos[i].id });
       });
+      /* v1.22: espelho para 👥 Terceiros na hora */
+      try {
+        Store.par.espelharLocal();
+      } catch (e) {}
       return novos;
     },
 
@@ -1892,6 +1961,11 @@
         method: "PATCH",
         body: JSON.stringify({ removido_em: null })
       });
+      /* v1.22: se a third não estava guardada na linha, o espelho recria
+         o registro na hora (sem esperar a próxima sincronização) */
+      try {
+        Store.par.espelharLocal();
+      } catch (e) {}
       return true;
     },
 
@@ -1967,10 +2041,24 @@
               note: g.nota || "",
               status: g.status === "paid" ? "paid" : "open",
               paidAt: g.status === "paid" ? g.data : null,
-              gastoId: g.id
+              gastoId: g.id,
+              /* v1.22: registro CRIADO pelo espelho — o gasto é a fonte
+                 (o que eu digito à mão não é sobrescrito) */
+              parEspelho: true
             });
             criados++;
           }
+        } else if (t.parEspelho) {
+          /* v1.22: o gasto mudou do outro lado → o registro espelhado
+             acompanha valor, data, nota e cartão */
+          const patch = {};
+          if (Number(t.amount) !== Number(g.valor))
+            patch.amount = Math.round(Number(g.valor) || 0);
+          if (t.date !== g.data) patch.date = g.data;
+          if ((t.boughtAt || t.date) !== g.data) patch.boughtAt = g.data;
+          if (String(t.note || "") !== String(g.nota || "")) patch.note = g.nota || "";
+          if ((t.cardId || null) !== (g.cartao_id || null)) patch.cardId = g.cartao_id || null;
+          if (Object.keys(patch).length) Store.updateThird(t.id, patch);
         }
         /* pago do lado dela → espelha aqui */
         if (g.status === "paid" && t && t.status !== "paid") {
@@ -2157,6 +2245,355 @@
       } finally {
         varreduraGastos = false;
       }
+    },
+
+    /* ================ v1.22: cada gasto na sua aba ==================== */
+
+    /* PARCEIRA: o gasto do vínculo vira LANÇAMENTO em 🧾 Lançamentos,
+       com pill 🤝. Idempotente (gasto já ligado não recria); gasto que
+       mudou acompanha no espelho; gasto excluído some com o lançamento.
+       Um lançamento MEU com o mesmo valor vira o espelho (nada de contar
+       duas vezes) — em cartão PESSOAL eu já registrei à minha maneira. */
+    espelharLancamentos() {
+      const p = Store.par.ativo();
+      if (!p || Store.par.souDono(p)) return null;
+      const gs = lerGastos().filter((g) => g && !g.removido_em && g.par_id === p.id);
+      const vivos = {};
+      gs.forEach((g) => (vivos[g.id] = true));
+      let criados = 0,
+        atualizados = 0,
+        apagados = 0,
+        ligados = 0;
+      /* gasto excluído / saiu do vínculo → o lançamento espelho some */
+      Store.data.transactions.slice().forEach(function (t) {
+        if (!t || !t.parEspelho || !t.gastoId || vivos[t.gastoId]) return;
+        Store.removeTx(t.id);
+        apagados++;
+      });
+      gs.forEach(function (g) {
+        let t = Store.data.transactions.find((x) => x && x.gastoId === g.id);
+        if (!t) {
+          const mesmoValor = function (x) {
+            if (!x || x.gastoId || x.type !== "out") return false;
+            if (Number(x.amount) !== Number(g.valor)) return false;
+            return diasEntre(x.date, g.data) <= 3;
+          };
+          /* já lancei à mão (cartão 🤝 ou dinheiro)? Liga nele */
+          const irmao = Store.data.transactions.find(function (x) {
+            if (!mesmoValor(x)) return false;
+            if (!x.cardId) return true;
+            const c = Store.card(x.cardId);
+            return !!(c && c.par);
+          });
+          if (irmao) {
+            Store.updateTx(irmao.id, { gastoId: g.id });
+            ligados++;
+            return;
+          }
+          /* em cartão PESSOAL eu já tinha lançado → não duplica */
+          if (
+            Store.data.transactions.find(function (x) {
+              if (!mesmoValor(x) || !x.cardId) return false;
+              const c = Store.card(x.cardId);
+              return !!(c && !c.par);
+            })
+          )
+            return;
+          const copia = Store.data.cards.find((c) => c && c.par === g.cartao_id) || null;
+          Store.addTx({
+            type: "out",
+            amount: Math.round(Number(g.valor) || 0),
+            date: g.data,
+            note: g.nota || "",
+            catId: null,
+            cardId: copia ? copia.id : null,
+            accId: copia ? null : Store.defaultAccId(),
+            gastoId: g.id,
+            parEspelho: true
+          });
+          criados++;
+          return;
+        }
+        if (!t.parEspelho) return; /* é lançamento meu: quem manda é ele */
+        const patch = {};
+        if (Number(t.amount) !== Number(g.valor))
+          patch.amount = Math.round(Number(g.valor) || 0);
+        if (t.date !== g.data) patch.date = g.data;
+        if (String(t.note || "") !== String(g.nota || "")) patch.note = g.nota || "";
+        const copia = g.cartao_id
+          ? Store.data.cards.find((c) => c && c.par === g.cartao_id) || null
+          : null;
+        const cardId = copia ? copia.id : null;
+        if ((t.cardId || null) !== cardId) patch.cardId = cardId;
+        if (Object.keys(patch).length) {
+          Store.updateTx(t.id, patch);
+          atualizados++;
+        }
+      });
+      if (criados || atualizados || apagados || ligados)
+        return {
+          criados: criados,
+          atualizados: atualizados,
+          apagados: apagados,
+          ligados: ligados
+        };
+      return null;
+    },
+
+    /* DONO: registro em 👥 Terceiros feito com o cartão 🤝 vira GASTO
+       sozinho — é como ele registra "ela gastou X" e o gasto chega no
+       aparelho DELA (onde vira lançamento). Cria, atualiza o que mudou. */
+    async enviarMeuTerceiro(t) {
+      const p = Store.par.ativo();
+      if (!p || !Store.par.souDono(p) || !t || t.dir === "devo") return null;
+      if (!cardEhPar(p, t.cardId)) return null;
+      const valor = Math.round(Number(t.amount) || 0);
+      if (valor <= 0) return null;
+      const data = t.boughtAt || t.date;
+      const gs = lerGastos();
+      if (t.gastoId) {
+        if (!t.gastoMeu) return null; /* espelho/adotado: o gasto manda */
+        const g = gs.find((x) => x && x.id === t.gastoId);
+        if (!g || g.removido_em) return null;
+        const patch = {};
+        if (Number(g.valor) !== valor) patch.valor = valor;
+        if (g.data !== data) patch.data = data;
+        if (String(g.nota || "") !== String(t.note || "")) patch.nota = t.note || null;
+        if ((g.cartao_id || null) !== t.cardId) patch.cartao_id = t.cardId;
+        if (Object.keys(patch).length) {
+          await patchGasto(g.id, patch);
+          Object.assign(g, patch);
+          gravarGastos(gs);
+        }
+        return g.id;
+      }
+      const vivo = await sessaoViva();
+      const row = {
+        id: uuidGasto(),
+        par_id: p.id,
+        autor: vivo.user_id,
+        valor: valor,
+        data: data,
+        nota: String(t.note || "").slice(0, 80) || null,
+        cartao_id: t.cardId
+      };
+      let resp;
+      try {
+        resp = await supa("/rest/v1/gastos_par", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(row)
+        });
+      } catch (e) {
+        if (!semColunaCartao(e)) throw e;
+        delete row.cartao_id;
+        resp = await supa("/rest/v1/gastos_par", {
+          method: "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(row)
+        });
+      }
+      const salvo = resp && resp[0] ? resp[0] : row;
+      if (!gs.some((x) => x.id === salvo.id)) gs.push(salvo);
+      gravarGastos(gs);
+      Store.updateThird(t.id, { gastoId: salvo.id, gastoMeu: true });
+      return salvo.id;
+    },
+
+    /* varredura (dentro do puxar): o que ficou pendente por falta de rede */
+    async enviarMeusTerceiros() {
+      if (varreduraGastos) return 0;
+      const p = Store.par.ativo();
+      if (!p || !Store.par.souDono(p)) return 0;
+      varreduraGastos = true;
+      try {
+        const lista = Store.data.third.filter(
+          (t) => t && t.cardId && t.dir !== "devo" && cardEhPar(p, t.cardId)
+        );
+        let n = 0;
+        for (let i = 0; i < lista.length; i++) {
+          try {
+            if (await Store.par.enviarMeuTerceiro(lista[i])) n++;
+          } catch (e) {}
+        }
+        return n;
+      } finally {
+        varreduraGastos = false;
+      }
+    },
+
+    /* ============ v1.22: CONTA DIVIDIDA AUTOMÁTICA ====================
+       Dividi a conta com a PESSOA DO VÍNCULO (nome bate)? A metade dela
+       viaja sozinha pro outro aparelho — sem link, sem QR. A linha vive
+       em `divisoes_par` (banco, RLS dos 2 lados). */
+
+    /* meu terceiro de divisão → linha no servidor (cria ou atualiza) */
+    async enviarDivisao(t) {
+      const p = Store.par.ativo();
+      if (!p || !t || !t.split) return null;
+      if (t.divManual) return null; /* veio do link/QR: fica local */
+      const nome = nomeParLocal(p);
+      if (!nome || !batePessoa(t.person, nome)) return null;
+      const valor = Math.round(Number(t.amount) || 0);
+      if (valor <= 0) return null;
+      const body = {
+        par_id: p.id,
+        valor: valor,
+        data: t.date,
+        nota: String(t.note || "").slice(0, 120) || null,
+        destinatario: String(t.person || "").slice(0, 60),
+        status: t.status === "paid" ? "paid" : "open",
+        pago_em: t.status === "paid" ? t.paidAt || t.date : null
+      };
+      if (t.divId) {
+        await supa("/rest/v1/divisoes_par?id=eq." + encodeURIComponent(t.divId), {
+          method: "PATCH",
+          body: JSON.stringify(body)
+        });
+        return t.divId;
+      }
+      const resp = await supa("/rest/v1/divisoes_par", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(body)
+      });
+      const row = resp && resp[0] ? resp[0] : null;
+      if (row) Store.updateThird(t.id, { divId: row.id });
+      return row ? row.id : null;
+    },
+
+    /* desvinculei / apaguei a divisão → some no outro aparelho */
+    async removerDivisao(divId) {
+      if (!divId) return false;
+      await supa("/rest/v1/divisoes_par?id=eq." + encodeURIComponent(divId), {
+        method: "PATCH",
+        body: JSON.stringify({ removido_em: new Date().toISOString() })
+      });
+      return true;
+    },
+    /* "Desfazer" da exclusão → a divisão volta no outro aparelho */
+    async reabrirDivisao(divId) {
+      if (!divId) return false;
+      await supa("/rest/v1/divisoes_par?id=eq." + encodeURIComponent(divId), {
+        method: "PATCH",
+        body: JSON.stringify({ removido_em: null })
+      });
+      return true;
+    },
+
+    async puxarDivisoes() {
+      const s = readSession();
+      if (!s) return [];
+      const linhas = await supa("/rest/v1/divisoes_par?select=*&order=criado_em");
+      return Array.isArray(linhas) ? linhas : [];
+    },
+
+    /* OUTRO LADO: a divisão vira lançamento + cobrança, iguaiszinhos aos
+       do link/QR (v1.16) — só que sozinhos, com o selo 🤝. */
+    espelharDivisoes(rows) {
+      const p = Store.par.ativo();
+      const meu = uidAtual();
+      if (!p || !meu) return null;
+      const nomeAutor = p.dono === meu ? p.nome_parceiro : p.nome_dono;
+      let criados = 0,
+        atualizados = 0,
+        apagados = 0,
+        ligados = 0;
+      (Array.isArray(rows) ? rows : []).forEach(function (r) {
+        if (!r || !r.par_id || r.par_id !== p.id) return;
+        const t = Store.data.third.find((x) => x && x.divId === r.id);
+        if (r.removido_em) {
+          if (t) {
+            const tx = t.splitOf ? Store.tx(t.splitOf) : null;
+            Store.removeThird(t.id);
+            if (tx && tx.parDiv) Store.removeTx(tx.id);
+            apagados++;
+          }
+          return;
+        }
+        if (r.autor === meu) {
+          /* minha criação: puxa só o status (o outro lado marcou pago) */
+          if (t) {
+            const pago = r.status === "paid";
+            const st = pago ? "paid" : "open";
+            if (t.status !== st) {
+              Store.updateThird(t.id, {
+                status: st,
+                paidAt: pago ? r.pago_em || r.data : null
+              });
+              atualizados++;
+            }
+          }
+          return;
+        }
+        if (t) {
+          const patch = {};
+          if (Number(t.amount) !== Number(r.valor))
+            patch.amount = Math.round(Number(r.valor) || 0);
+          if (t.date !== r.data) patch.date = r.data;
+          if (String(t.note || "") !== String(r.nota || "")) patch.note = r.nota || "";
+          const pago = r.status === "paid";
+          const st = pago ? "paid" : "open";
+          if (t.status !== st) {
+            patch.status = st;
+            patch.paidAt = pago ? r.pago_em || r.data : null;
+          }
+          if (Object.keys(patch).length) {
+            Store.updateThird(t.id, patch);
+            if (t.splitOf && Store.tx(t.splitOf)) {
+              if (patch.amount) Store.updateTx(t.splitOf, { amount: patch.amount });
+              if (patch.date) Store.updateTx(t.splitOf, { date: patch.date });
+            }
+            atualizados++;
+          }
+          return;
+        }
+        /* já recebi esta divisão na mão (link/QR)? Liga em vez de duplicar */
+        const irmao = Store.data.third.find(function (x) {
+          if (!x || x.divId || x.dir !== "devo" || !x.splitOf) return false;
+          if (Number(x.amount) !== Number(r.valor)) return false;
+          if (diasEntre(x.date, r.data) > 3) return false;
+          return batePessoa(x.person, nomeAutor);
+        });
+        if (irmao) {
+          Store.updateThird(irmao.id, { divId: r.id });
+          Store.updateTx(irmao.splitOf, { divId: r.id, parDiv: true });
+          ligados++;
+          return;
+        }
+        const tx = Store.addTx({
+          type: "out",
+          amount: Math.round(Number(r.valor) || 0),
+          date: r.data,
+          note: r.nota || "Conta dividida",
+          cardId: null,
+          accId: Store.defaultAccId(),
+          splitDir: "devo",
+          parDiv: true,
+          divId: r.id
+        });
+        Store.addThird({
+          person: String(nomeAutor || "Compartilhado"),
+          amount: Math.round(Number(r.valor) || 0),
+          date: r.data,
+          note: r.nota || "",
+          dir: "devo",
+          splitOf: tx.id,
+          split: true,
+          status: r.status === "paid" ? "paid" : "open",
+          paidAt: r.status === "paid" ? r.pago_em || r.data : null,
+          divId: r.id
+        });
+        criados++;
+      });
+      if (criados || atualizados || apagados || ligados)
+        return {
+          criados: criados,
+          atualizados: atualizados,
+          apagados: apagados,
+          ligados: ligados
+        };
+      return null;
     }
   };
 

@@ -164,3 +164,60 @@ grant select, insert, update, delete on public.gastos_par to authenticated;
 -- (é o que desconta do "Disponível" do cartão certo e colore o Terceiros)
 alter table public.gastos_par
   add column if not exists cartao_id text;
+
+-- =====================================================================
+-- v1.22.0 — CONTA DIVIDIDA AUTOMÁTICA (divisoes_par)
+-- (rodar UMA vez; seguro rodar de novo — é idempotente)
+-- =====================================================================
+-- quando eu divido uma conta com a PESSOA DO VÍNCULO, a metade dela viaja
+-- sozinha pro aparelho do outro — sem link, sem QR. A linha mora aqui e
+-- cada lado materializa do jeito certo: quem dividiu fica com a cobrança,
+-- o outro recebe LANÇAMENTO + dívida, com o selo 🤝 compartilhado.
+create table if not exists public.divisoes_par (
+  id            uuid primary key default gen_random_uuid(),
+  par_id        uuid not null references public.pares(id) on delete cascade,
+  autor         uuid not null default auth.uid(),
+  valor         int not null check (valor > 0),   -- a metade (centavos)
+  data          date not null default current_date,
+  nota          text,
+  destinatario  text,                -- nome do outro lado (como o autor chama)
+  status        text not null default 'open' check (status in ('open','paid')),
+  pago_em       date,
+  removido_em   timestamptz,         -- exclusão/un-split propagado
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+
+alter table public.divisoes_par enable row level security;
+
+drop policy if exists "divisoes select" on public.divisoes_par;
+create policy "divisoes select" on public.divisoes_par for select to authenticated
+  using (exists (select 1 from public.pares p
+                 where p.id = par_id
+                   and (p.dono = auth.uid() or p.parceiro = auth.uid())));
+
+drop policy if exists "divisoes insert" on public.divisoes_par;
+create policy "divisoes insert" on public.divisoes_par for insert to authenticated
+  with check (auth.uid() = autor and
+              exists (select 1 from public.pares p
+                      where p.id = par_id
+                        and (p.dono = auth.uid() or p.parceiro = auth.uid())));
+
+drop policy if exists "divisoes update" on public.divisoes_par;
+create policy "divisoes update" on public.divisoes_par for update to authenticated
+  using (exists (select 1 from public.pares p
+                 where p.id = par_id
+                   and (p.dono = auth.uid() or p.parceiro = auth.uid())))
+  with check (exists (select 1 from public.pares p
+                      where p.id = par_id
+                        and (p.dono = auth.uid() or p.parceiro = auth.uid())));
+
+drop policy if exists "divisoes delete" on public.divisoes_par;
+create policy "divisoes delete" on public.divisoes_par for delete to authenticated
+  using (exists (select 1 from public.pares p
+                 where p.id = par_id
+                   and (p.dono = auth.uid() or p.parceiro = auth.uid())));
+
+grant select, insert, update, delete on public.divisoes_par to authenticated;
+
+-- pronto: a conta dividida com a pessoa vinculada sincroniza sozinha.

@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.21.0";
+  const APP_VERSION = "1.22.0";
   const BUILD_DATE = "09/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -293,12 +293,15 @@
   function excluirTxCopia(copia, gid, tudo) {
     /* v1.20 - o lançamento era num cartão 🤝 (tinha gasto no vínculo)?
        Excluir AQUI apaga o gasto dos DOIS lados; o "Desfazer" traz os
-       dois de volta. Mesma regra do botão 🗑 dos Terceiros. */
+       dois de volta. Mesma regra do botão 🗑 dos Terceiros.
+       v1.22 - era uma divisão automática? Ela some (e volta) junto. */
     const espelhar = function (x) {
       if (x && x.gastoId) Store.par.removerGasto(x.gastoId).catch(function () {});
+      if (x && x.divId) Store.par.removerDivisao(x.divId).catch(function () {});
     };
     const desfazerGasto = function (x) {
       if (x && x.gastoId) Store.par.restaurarGasto(x.gastoId).catch(function () {});
+      if (x && x.divId) Store.par.reabrirDivisao(x.divId).catch(function () {});
     };
     if (tudo) {
       const itens = Store.txGroup(gid).map((x) => Object.assign({}, x));
@@ -333,9 +336,12 @@
        exclui o gasto dos DOIS lados (e o "Desfazer" traz de volta) */
     const espelhar = function (x) {
       if (x && x.gastoId) Store.par.removerGasto(x.gastoId).catch(function () {});
+      /* v1.22: divisão automática com a pessoa do vínculo some junto */
+      if (x && x.divId) Store.par.removerDivisao(x.divId).catch(function () {});
     };
     const desfazer = function (x) {
       if (x && x.gastoId) Store.par.restaurarGasto(x.gastoId).catch(function () {});
+      if (x && x.divId) Store.par.reabrirDivisao(x.divId).catch(function () {});
     };
     if (tudo) {
       const itens = Store.thirdGroup(gid).map((x) => Object.assign({}, x));
@@ -930,6 +936,11 @@
           "</span>"
       );
     }
+    /* v1.22 — destaque do que veio do CARTÃO COMPARTILHADO:
+       · parEspelho: gasto do vínculo que virou lançamento (lado dela);
+       · parDiv: conta dividida que chegou sozinha do outro aparelho. */
+    if (t.parEspelho || t.parDiv)
+      sub.push('<span class="pill mirror-pill">🤝 compartilhado</span>');
 
     return (
       '<button class="row-item" data-act="edit-tx" data-id="' + t.id + '">' +
@@ -2071,6 +2082,11 @@
         "</span>"
     );
 
+    /* v1.22: conta dividida automática que chegou do outro aparelho —
+       o gasto do cartão já tem o seu selo 📱 ali em cima */
+    if (t.divId)
+      sub.push('<span class="pill mirror-pill">🤝 compartilhado</span>');
+
     return (
       '<div class="td-item' + (devo ? " devo-item" : "") + '">' +
       '<div class="avatar ' + (isPaid ? "paid" : "") + '">' + esc((t.person || "?").slice(0, 2)) + "</div>" +
@@ -2538,6 +2554,13 @@
     const vinc = t ? splitDoTx(t.id) : null;
     const devo = t ? splitDevo(t.id, vinc) : false;
     const nomes = terceirosPessoas(Store.data.third);
+    /* v1.22: a PESSOA DO VÍNCULO entra na lista — dividir com ela faz a
+       metade viajar sozinha pro aparelho do outro (conta dividida automática) */
+    try {
+      const pPar = Store.par.ativo();
+      const nomeVinc = pPar ? parNome(pPar) : "";
+      if (nomeVinc && nomes.indexOf(nomeVinc) < 0) nomes.unshift(nomeVinc);
+    } catch (e) {}
     const sel = vinc ? String(vinc.person || "").trim() : "";
     return (
       '<div class="split-box' + (devo ? " split-devo" : "") + '" id="splitBox">' +
@@ -2606,6 +2629,9 @@
     if (!quer) {
       if (vinc) {
         Store.removeThird(vinc.id);
+        /* v1.22: era a pessoa do vínculo? A divisão some no outro aparelho */
+        if (vinc.divId)
+          Store.par.removerDivisao(vinc.divId).catch(function () {});
         return "cobrança removida";
       }
       return "";
@@ -2624,8 +2650,25 @@
       note: base.note || ""
     };
     if (devo) patch.dir = "devo";
-    if (vinc) Store.updateThird(vinc.id, patch);
-    else Store.addThird(Object.assign({ split: true, status: "open" }, patch));
+    const novo = vinc
+      ? Store.updateThird(vinc.id, patch)
+      : Store.addThird(Object.assign({ split: true, status: "open" }, patch));
+    /* v1.22: dividi com a PESSOA DO VÍNCULO? A metade dela viaja pro
+       outro aparelho sozinha (conta dividida automática). Mudou o nome
+       para fora do vínculo → desfaz o que tinha ido pro servidor. */
+    if (novo) {
+      const iaPar = !!novo.divId;
+      Store.par
+        .enviarDivisao(novo)
+        .then(function (id) {
+          if (!id && iaPar && novo.divId) {
+            const velho = novo.divId;
+            Store.updateThird(novo.id, { divId: null });
+            Store.par.removerDivisao(velho).catch(function () {});
+          }
+        })
+        .catch(function () {});
+    }
     return devo
       ? "💸 você deve " + fmt(metade) + " para " + nome
       : "🤝 " + nome + " deve " + fmt(metade);
@@ -3482,144 +3525,28 @@
      vê os mesmos gastos espelhados — e cada um vira também um registro em
      👥 Terceiros do lado dele (pill 📱). */
   function parGastosSection(p, dono) {
-    const gs = Store.par
-      .gastos()
-      .filter((g) => g && g.par_id === p.id)
-      .sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
-    const aberto = gs.filter((g) => g.status !== "paid").reduce((s, g) => s + (Number(g.valor) || 0), 0);
-    const pago = gs.filter((g) => g.status === "paid").reduce((s, g) => s + (Number(g.valor) || 0), 0);
-    const cartoes = Store.par.cartoes(p);
-    const nomeCartao = function (id) {
-      const c = cartoes.find((x) => x && x.id === id);
-      return c ? c.nome + (c.final ? " •" + c.final : "") : "";
-    };
-
-    const itens = gs
-      .map(function (g) {
-        const isPaid = g.status === "paid";
-        const cn = g.cartao_id ? nomeCartao(g.cartao_id) : "";
-        return (
-          '<div class="par-gasto">' +
-          '<div class="pg-main">' +
-          '<div class="pg-t">' + fmt(Number(g.valor) || 0) +
-          '<span class="status-' + (isPaid ? "paid" : "open") + '">' +
-          (isPaid ? "✓ pago" : "aberto") + "</span></div>" +
-          '<div class="pg-s">' +
-          '<span class="pill">' + esc(fullDate(g.data)) + "</span>" +
-          (g.nota ? '<span class="pill">' + esc(g.nota) + "</span>" : "") +
-          (cn ? '<span class="pill card-pill">' + esc(cn) + "</span>" : "") +
-          "</div></div>" +
-          '<div class="pg-btns">' +
-          '<button class="check ' + (isPaid ? "done" : "") + '" data-act="par-gasto-pago" ' +
-          'data-id="' + esc(g.id) + '" aria-label="Marcar como pago">' +
-          (isPaid ? "✓" : "") + "</button>" +
-          '<button class="pg-del" data-act="par-gasto-del" data-id="' + esc(g.id) +
-          '" aria-label="Excluir gasto">🗑</button>' +
-          "</div></div>"
-        );
-      })
-      .join("");
-
+    /* v1.22: a engrenagem ⚙️ virou SÓ o status do vínculo. Os gastos
+       moram nas abas destinadas — 👥 Terceiros (dono) e 🧾 Lançamentos
+       (parceira) — e sincronizam sozinhos nos dois sentidos. */
     return (
       '<div class="par-gastos">' +
       '<div class="sec-title par-gastos-t">🛒 Gastos no cartão</div>' +
-      (gs.length
-        ? '<div class="par-gasto-resumo"><span>Em aberto <b>' + fmt(aberto) +
-          "</b></span><span>Pago <b>" + fmt(pago) + "</b></span></div>" + itens
-        : '<p class="par-dica">' +
-          (dono
-            ? "Nenhum gasto no cartão compartilhado ainda."
-            : "Nenhum gasto ainda — é só lançar normalmente com o cartão 🤝 " +
-              "que ele entra aqui <b>sozinho</b>.") +
-          "</p>") +
+      '<p class="par-dica">' +
       (dono
-        ? ""
-        : '<div class="bk-btns share-btns">' +
-          '<button class="btn small" data-act="par-gasto-novo" data-par="' + esc(p.id) +
-          '">＋ Lançar gasto</button>' +
-          '<button class="btn ghost small" data-act="par-gasto-importar" data-par="' + esc(p.id) +
-          '">📥 Importar</button>' +
-          "</div>" +
-          '<p class="par-dica par-auto">💡 Sem estes botões também funciona: ' +
-          "o lançamento normal (＋) feito com o cartão <b>🤝 compartilhado</b> " +
-          "já vira gasto aqui sozinho.</p>") +
+        ? "Cada gasto deste cartão aparece em <b>👥 Terceiros</b> (com o " +
+          "selo 📱 compartilhado) — é lá que você marca como pago ou exclui. " +
+          "No aparelho dela ele vira <b>🧾 Lançamento</b> sozinho."
+        : "É só lançar normalmente com o cartão <b>🤝 compartilhado</b> que o " +
+          "gasto já vira gasto <b>aqui sozinho</b> — e aparece nos seus " +
+          "<b>🧾 Lançamentos</b> com o selo 🤝.") +
+      "</p>" +
+      '<p class="par-dica par-auto">💡 Sem botões aqui: o lançamento normal ' +
+      "(＋) feito com o cartão <b>🤝 compartilhado</b> já vira gasto " +
+      "aqui sozinho — e os gastos do vínculo aparecem nas abas certas.</p>" +
       (Store.par.resumoEspelho
         ? '<div class="par-dica">🔄 Espelho: ' + esc(Store.par.resumoEspelho) + "</div>"
         : "") +
       "</div>"
-    );
-  }
-
-  /* folha: ela lança um gasto direto no cartão compartilhado */
-  function parGastoSheet(parId) {
-    const p = Store.par.ativo();
-    const cartoes = p ? Store.par.cartoes(p) : [];
-    const opts =
-      '<option value="">— sem cartão —</option>' +
-      cartoes
-        .map(
-          (c) =>
-            '<option value="' + esc(c.id) + '">' + esc(c.nome) +
-            (c.final ? " •" + esc(c.final) : "") + "</option>"
-        )
-        .join("");
-    openSheet(
-      "<h2>Novo gasto no cartão</h2>" +
-      '<form data-form="par-gasto" data-par="' + esc(parId) + '">' +
-      '<div class="field"><label>Valor</label><div class="amount-wrap"><span class="cur">R$</span>' +
-      '<input name="amount" inputmode="decimal" placeholder="0,00" required></div></div>' +
-      '<div class="row2"><div class="field"><label>Data da compra</label>' +
-      '<input type="date" name="date" value="' + today() + '"></div>' +
-      '<div class="field"><label>Cartão</label><select name="cartaoId">' + opts + "</select></div></div>" +
-      '<div class="field"><label>Obs.</label><input name="nota" maxlength="80" ' +
-      'placeholder="Ex.: mercado, farmácia..."></div>' +
-      '<div class="form-actions"><button class="btn" type="submit">✅ Adicionar</button></div>' +
-      "</form>"
-    );
-  }
-
-  /* folha: importa os lançamentos JÁ feitos por ela (nada de digitar de novo) */
-  function parImportSheet(parId) {
-    const p = Store.par.ativo();
-    const cartoes = p ? Store.par.cartoes(p) : [];
-    const txs = Store.transactions()
-      .filter((t) => t && !t.gastoId && t.type === "out")
-      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
-      .slice(0, 60);
-    if (!txs.length) {
-      toast("Nenhum lançamento novo para importar ✓");
-      return;
-    }
-    const cOpts =
-      '<option value="">— sem cartão —</option>' +
-      cartoes
-        .map(
-          (c) =>
-            '<option value="' + esc(c.id) + '">' + esc(c.nome) +
-            (c.final ? " •" + esc(c.final) : "") + "</option>"
-        )
-        .join("");
-    const itens = txs
-      .map(function (t) {
-        const c = t.cardId ? Store.card(t.cardId) : null;
-        return (
-          '<label class="par-check"><input type="checkbox" name="tx" value="' + esc(t.id) + '">' +
-          "<span>" + fmt(t.amount) + " · " + esc(fullDate(t.date)) +
-          (t.note ? " · " + esc(t.note) : "") +
-          (c ? " · " + esc(c.name) : "") + "</span></label>"
-        );
-      })
-      .join("");
-    openSheet(
-      "<h2>Importar gastos</h2>" +
-      '<p class="hint">Marque o que foi no <b>cartão compartilhado</b> — vira gasto do vínculo ' +
-      "sem digitar nada de novo.</p>" +
-      '<form data-form="par-import" data-par="' + esc(parId) + '">' +
-      '<div class="field"><label>Em qual cartão?</label><select name="cartaoId">' + cOpts + "</select>" +
-      '<div class="hint">Se forem cartões diferentes, importe em lotes.</div></div>' +
-      '<div class="par-checks">' + itens + "</div>" +
-      '<div class="form-actions"><button class="btn" type="submit">📥 Importar marcados</button></div>' +
-      "</form>"
     );
   }
 
@@ -4292,57 +4219,6 @@
     },
     "par-voltar"() {
       go("home");
-    },
-    /* ---------------- v1.19: gastos no cartão compartilhado ---------------- */
-    "par-gasto-novo"(el) {
-      parGastoSheet(el.dataset.par);
-    },
-    "par-gasto-importar"(el) {
-      parImportSheet(el.dataset.par);
-    },
-    "par-gasto-pago"(el) {
-      const g = Store.par.gasto(el.dataset.id);
-      if (!g) return;
-      const pago = g.status === "paid";
-      Store.par
-        .pagarGasto(g.id, !pago)
-        .then(() => {
-          /* lado do dono: reflete no registro do Terceiros na hora */
-          Store.par.espelharLocal();
-          settingsSheet();
-          render();
-          toast(pago ? "Voltou para aberto" : "Pago ✓ os dois lados veem");
-        })
-        .catch((e) => toast(erroPar(e)));
-    },
-    "par-gasto-del"(el) {
-      const g = Store.par.gasto(el.dataset.id);
-      if (!g) return;
-      askConfirm(
-        "Excluir este gasto?",
-        fmt(Number(g.valor) || 0) + " · " + fullDate(g.data) +
-          " — some dos DOIS lados (dá para desfazer na hora).",
-        () => {
-          Store.par
-            .removerGasto(g.id)
-            .then(() => {
-              settingsSheet();
-              render();
-              toast("Gasto excluído nos dois lados", () => {
-                Store.par
-                  .restaurarGasto(g.id)
-                  .then(() => {
-                    settingsSheet();
-                    render();
-                    toast("Exclusão desfeita ✓");
-                  })
-                  .catch(() => {});
-              });
-            })
-            .catch((e) => toast(erroPar(e)));
-        },
-        "Excluir"
-      );
     },
     /* ---------------- receber gasto por QR/link (v1.9.0) ---------------- */
     "qr-receber"() { qrSheet(); },
@@ -5133,44 +5009,6 @@
     if (kind === "tx") return saveTx(form, fd);
     if (kind === "card") return saveCard(form, fd);
     if (kind === "third") return saveThird(form, fd);
-    /* v1.19 — ela lança um gasto direto no cartão compartilhado */
-    if (kind === "par-gasto") {
-      const parId = form.dataset.par;
-      const valor = parseMoney(fd.get("amount"));
-      if (!(valor > 0)) return toast("Informe o valor do gasto");
-      Store.par
-        .criarGasto({
-          parId: parId,
-          valor: valor,
-          data: String(fd.get("date") || today()),
-          nota: String(fd.get("nota") || ""),
-          cartaoId: String(fd.get("cartaoId") || "")
-        })
-        .then(() => {
-          closeSheet();
-          settingsSheet();
-          render();
-          toast("Gasto registrado ✓ aparece no Terceiros dele");
-        })
-        .catch((e) => toast(erroPar(e)));
-      return;
-    }
-    /* v1.19 — importa os lançamentos JÁ feitos por ela (nada de digitar) */
-    if (kind === "par-import") {
-      const parId = form.dataset.par;
-      const ids = fd.getAll("tx");
-      if (!ids.length) return toast("Marque pelo menos um lançamento");
-      Store.par
-        .importarGastos(parId, ids, String(fd.get("cartaoId") || ""))
-        .then((novos) => {
-          closeSheet();
-          settingsSheet();
-          render();
-          toast(novos.length + " gasto(s) importado(s) ✓");
-        })
-        .catch((e) => toast(erroPar(e)));
-      return;
-    }
     if (kind === "openings") {
       Store.accounts().forEach((a) => {
         const nome = String(fd.get("n_" + a.id) || "").trim();
@@ -5601,6 +5439,9 @@
       dir: "devo",
       splitOf: novo.id,
       split: true,
+      /* v1.22: veio do link/QR — não é a "conta dividida automática",
+         então NÃO vai pro servidor (o autor já tem os dele) */
+      divManual: true,
       status: "open"
     });
     /* o registro é datado no dia da conta — abre o app no mês certo */
@@ -5614,9 +5455,24 @@
     go("third");
   }
 
+  /* v1.22: depois de salvar um registro em 👥 Terceiros —
+     · feito no cartão 🤝 (dono) → vira GASTO do vínculo NA HORA (chega
+       no aparelho dela como lançamento 🤝);
+     · divisão com a pessoa do vínculo → a metade viaja pro outro aparelho
+       sozinha (conta dividida automática).
+     Falha de rede não derruba nada: o puxar de repete sozinho. */
+  function empurraTerceiro(t) {
+    if (!t || !Store.par) return;
+    try {
+      Store.par.enviarDivisao(t).catch(function () {});
+      Store.par.enviarMeuTerceiro(t).catch(function () {});
+    } catch (e) {}
+  }
+
   function saveThird(form, fd) {
     /* link dividido (v1.16.0): não é gasto de terceiro — é a sua parte */
     if (form.dataset.split === "1") return salvarDivisao(form, fd);
+    let item = null;
     const amount = parseMoney(fd.get("amount"));
     const person = String(fd.get("person") || "").trim();
     if (!person) return toast("Informe quem comprou");
@@ -5633,7 +5489,7 @@
       base.paidAt = base.status === "paid" ? today() : null;
     }
     if (form.dataset.id) {
-      Store.updateThird(form.dataset.id, base);
+      item = Store.updateThird(form.dataset.id, base);
       toast("Registro atualizado");
     } else {
       /* mesma regra dos lançamentos: parcela só em cartão de crédito
@@ -5667,21 +5523,23 @@
           return toast(
             "Valor total baixo demais para " + total + " parcelas"
           );
-        Store.addThirdInstallments(base, restam, pagas + 1, total, valores);
+        const criadas = Store.addThirdInstallments(base, restam, pagas + 1, total, valores);
         toast(
           restam + "x parcela criada" +
             (valores ? " de " + fmt(valores[pagas]) : "") +
             (pagas ? " · da " + (pagas + 1) + "/" + total : "") +
             (naFatura ? " · 1ª em " + fullDate(base.date) : "")
         );
+        criadas.forEach(empurraTerceiro);
       } else {
-        Store.addThird(base);
+        item = Store.addThird(base);
         toast(
           "Gasto de terceiro registrado" +
             (naFatura ? " · fatura vence " + fullDate(base.date) : "")
         );
       }
     }
+    if (item) empurraTerceiro(item);
     /* tela de recebimento por QR (v1.9.0): confirma e volta para a aba */
     if (form.dataset.qr) {
       state.qr = null;
