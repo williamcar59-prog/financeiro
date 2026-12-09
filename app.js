@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.22.0";
+  const APP_VERSION = "1.22.1";
   const BUILD_DATE = "09/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */

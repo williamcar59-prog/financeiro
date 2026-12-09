@@ -1861,7 +1861,10 @@
       const gs = lerGastos();
       const criar = [];
       alvos.forEach(function (t) {
-        const data = t.boughtAt || t.date;
+        /* v1.22.1: a data do gasto é a da PARCELA (vencimento), não a da
+           compra — assim cada parcela cai no mês dela, igual aos meus
+           próprios lançamentos e igual à fatura do cartão */
+        const data = t.date;
         const irmao = gs.find(
           (x) =>
             x &&
@@ -1884,7 +1887,7 @@
         par_id: parId,
         autor: vivo.user_id,
         valor: Math.round(Number(t.amount) || 0),
-        data: t.boughtAt || t.date,
+        data: t.date,
         nota: String(t.note || "").slice(0, 80) || "importado do app",
         cartao_id: cartaoId || null
       }));
@@ -2090,7 +2093,42 @@
         });
         n++;
       }
+      /* v1.22.1: a data certa do gasto é a da PARCELA (vencimento) — as
+         linhas antigas nasceram com a data da COMPRA e por isso todas
+         caíam no mesmo mês. O lançamento de origem (que criou o gasto)
+         corrige a linha; depois de igualar, some. Podem ser dezenas de
+         linha velha de uma vez, então manda em LOTES (6 por vez) para não
+         travar a sincronização. */
+      const corrigir = [];
+      const minhas = Store.data.transactions.filter((t) => t && t.gastoId);
+      for (let i = 0; i < minhas.length; i++) {
+        const t = minhas[i];
+        const g = gs.find((x) => x && x.id === t.gastoId);
+        if (!g || g.removido_em || g.par_id !== p.id) continue;
+        if (g.data === t.date) continue;
+        g.data = t.date;
+        corrigir.push({ id: g.id, data: t.date });
+      }
+      for (let i = 0; i < corrigir.length; i += 6) {
+        const lote = corrigir.slice(i, i + 6);
+        await Promise.all(
+          lote.map((c) =>
+            supa("/rest/v1/gastos_par?id=eq." + encodeURIComponent(c.id), {
+              method: "PATCH",
+              body: JSON.stringify({ data: c.data })
+            }).catch(function () {})
+          )
+        );
+        n += lote.length;
+      }
       if (n) gravarGastos(gs);
+      /* o espelho roda de novo: se a DATA mudou, o registro em Terceiros
+         acompanha na hora (sem esperar a próxima sincronização) */
+      if (n) {
+        try {
+          Store.par.espelharLocal();
+        } catch (e) {}
+      }
       return n;
     },
 
@@ -2134,7 +2172,10 @@
           if (!t || t.type !== "out") continue;
           const c = Store.card(t.cardId);
           const projId = c && c.par ? c.par : porId[t.cardId] ? t.cardId : null;
-          const data = t.boughtAt || t.date;
+          /* v1.22.1: data da PARCELA (vencimento) — cada parcela no mês
+             dela; como `g.data` é comparado aqui, as linhas antigas criadas
+             com a data da compra são CORRIGIDAS sozinhas neste PATCH */
+          const data = t.date;
           if (t.gastoId) {
             const g = gs.find((x) => x && x.id === t.gastoId);
             if (!g) continue;
@@ -2349,7 +2390,8 @@
       if (!cardEhPar(p, t.cardId)) return null;
       const valor = Math.round(Number(t.amount) || 0);
       if (valor <= 0) return null;
-      const data = t.boughtAt || t.date;
+      /* v1.22.1: data da PARCELA (vencimento), como nos lançamentos */
+      const data = t.date;
       const gs = lerGastos();
       if (t.gastoId) {
         if (!t.gastoMeu) return null; /* espelho/adotado: o gasto manda */

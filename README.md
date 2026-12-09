@@ -895,7 +895,7 @@ escolha o cartão (ou **💰 Sem cartão**) → toque em **💳 Todos os
 cartões** para voltar ao normal. Não muda nada nos seus dados — é só
 uma lente para olhar.
 
-### 🛒 Cada gasto na sua aba + conta dividida automática (v1.22.0)
+### 🛒 Cada gasto na sua aba + conta dividida automática (v1.22.0 → v1.22.1)
 
 Duas correções/pedidos do dia 09/12/2026, resolvidos na mesma versão.
 
@@ -941,6 +941,23 @@ aparelho sozinha** — sem link, sem QR:
 **SQL:** o bloco final do `SQL_COMPARTILHADO.sql` cria a tabela
 `divisoes_par` com RLS nos dois lados do vínculo. **[rodado em
 09/12/2026]**
+
+**3) Compra parcelada: cada parcela no seu mês (v1.22.1).**
+
+O gasto do vínculo agora guarda a **data da parcela (vencimento)** —
+igual aos seus próprios lançamentos e igual à fatura do banco. Antes,
+todas as parcelas nasciam com a **data da compra** e caíam juntas no
+mesmo mês: isso escondia o registro do mês certo em 👥 Terceiros **e**
+errava a fatura do cartão (R$ 69,42 inteiros em novembro em vez de
+R$ 11,57 por mês).
+
+- Compra de **6x** feita dia **16/11** → **1º gasto em dezembro**, os
+  próximos em janeiro, fevereiro… (um por mês, como o banco cobra);
+- **As linhas antigas se corrigem sozinhas**: na primeira sincronização
+  depois de atualizar, o lançamento de origem ajusta a data no servidor
+  e o registro em Terceiros migra para o mês certo (manda em lotes de 6
+  para não travar a sincronização);
+- **Sem SQL novo** — é só código.
 
 > 🔎 Para conferir: em **⚙️ 🤝** confira que **não há lista nem botão de
 > gasto** e que o aviso aponta a aba certa. Depois, no 👥 Terceiros,
