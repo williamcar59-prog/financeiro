@@ -116,11 +116,11 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 |---|---|
 | 🏠 Painel | **Caixa acumulado** (saldo que veio do mês anterior + mês atual), entradas × saídas, faturas, a receber, **comparativo com o mês anterior (gastei X% a mais/a menos)** |
 | 💰 Contas | **Saldo separado por conta** (Conta, Cofrinho, Dinheiro...) + 💸 transferência e 📈 rendimento — a soma das contas é o Caixa do Painel |
-| 🧾 Lançamentos | Entrada/saída, categorias, contas, filtro por mês e por tipo, **🔍 busca em todos os meses**, **agrupar por dia 📅 ou por categoria 🏷️ (com total)** |
+| 🧾 Lançamentos | Entrada/saída, categorias, contas, filtro por mês e por tipo, **🔎 filtro por cartão (v1.21)**, **🔍 busca em todos os meses**, **agrupar por dia 📅 ou por categoria 🏷️ (com total)** |
 | 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas |
 | 🔢 Parcelamento | Compra parcelada vira um lançamento por mês (1/3, 2/3...) — o seletor **Valor total / Valor da parcela** divide o preço para você, e o campo **"Já paguei"** cria só as parcelas restantes, rotuladas **4/12 … 12/12** |
 | 📈 Onde entrou o dinheiro | Ranking das **entradas** por categoria com % do total — é ali que aparece quanto rendeu o cofrinho |
-| 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, e **🍽️ contas divididas (iFood etc.)** com resumo do mês |
+| 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **🔎 filtro por cartão (v1.21)**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, e **🍽️ contas divididas (iFood etc.)** com resumo do mês |
 | 🤝 Contas divididas | Dentro do lançamento: marca **"essa conta foi dividida"**, o app lança o valor **inteiro** e cobra **a metade da outra pessoa** em Terceiros — no fim do mês é um toque em **"Marcar todos como devolvidos"**. **Ao receber o link da divisão**: sua metade vira lançamento e a outra metade aparece em **💸 Devo** (v1.16.0) |
 | 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem) |
 | 📊 Relatórios | Gráfico de 6 meses, ranking de categorias, médias, **filtro por categoria (com detalhe mês a mês)** e **⚖️ comparação de dois meses lado a lado** |
@@ -838,6 +838,34 @@ usa as mesmas tabelas da v1.19.
 > copie o código. Abra o app **de outra conta** (ou o modo privado do
 > navegador), Ajustes → 🤝 → cole o código → **✅ Entrar**. Os dois
 > mostram **✅ Vinculado com**. Toque em **✂️ Desvincular** e confirme.
+
+### 🔎 Filtro por cartão — separar os gastos por cartão (v1.21.0)
+
+Nas telas de **🧾 Lançamentos** e de **👥 Terceiros** aparece um seletor
+**Cartão** logo abaixo dos filtros de sempre. Ele serve para ver **só o
+que passou por um cartão** — o "quanto gastei no Nubank este mês" sem
+olhar linha por linha.
+
+- **As opções são só os cartões que aparecem na lista**, cada um com a
+  **contagem** ao lado (`💳 Nubank •4321 (12)`), mais **💳 Todos os
+  cartões (n)** e **💰 Sem cartão (n)** — o que foi pago em dinheiro ou
+  por transferência. Se não houver cartão em jogo, o seletor **some**
+  (não enche a tela à toa).
+- **Os totais acompanham**: em Lançamentos, *Entradas / Saídas* no topo
+  passam a ser **do cartão escolhido**; em Terceiros, o card ***"A
+  receber"*** e a contagem das chips (**Em aberto / Devolvidos**) saem do
+  cartão escolhido, e o texto *"(todos os meses)"* também.
+- **A busca continua valendo**: digitou algo na lupa, o filtro de cartão
+  vale para os resultados de **todos os meses**.
+- **Recado de vazio também ajuda**: se não houver nada naquele cartão, o
+  app diz *"Nenhum lançamento em dezembro **no cartão 💳 Nubank •4321**"*.
+- O cartão escolhido **continua escolhido** ao trocar de mês (mesmo sem
+  lançamento nele, ele fica na lista — é só trocar de volta).
+
+**Como usar:** 🧾 Lançamentos (ou 👥 Terceiros) → seletor **Cartão** →
+escolha o cartão (ou **💰 Sem cartão**) → toque em **💳 Todos os
+cartões** para voltar ao normal. Não muda nada nos seus dados — é só
+uma lente para olhar.
 
 ### 💸 Devo — receber a sua parte da divisão (v1.16.0)
 

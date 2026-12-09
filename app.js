@@ -8,8 +8,8 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.20.0";
-  const BUILD_DATE = "05/12/2026"; /* data da publicação */
+  const APP_VERSION = "1.21.0";
+  const BUILD_DATE = "09/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -122,6 +122,10 @@
     thirdView: "mes",
     /* pessoa escolhida no filtro da visão por mês ("" = todas) */
     thirdPerson: "",
+    /* v1.21.0 — cartão escolhido nos filtros de Lançamentos/Terceiros:
+       "" = todos · "none" = o que NÃO foi pago com cartão */
+    txCard: "",
+    thirdCard: "",
     /* busca de lançamentos (lupa) */
     busca: "",
     /* agrupamento da lista: "dia" (padrão) · "cat" (por categoria) */
@@ -572,14 +576,22 @@
      ===================================================================== */
   function viewTx() {
     const q = state.busca.trim().toLowerCase();
-    let list = Store.txOfMonth(state.month);
-    const inc = Store.sumIn(list);
-    const out = Store.sumOut(list);
-    if (state.txFilter !== "all")
-      list = list.filter((t) => t.type === state.txFilter);
+    const mes = Store.txOfMonth(state.month);
+    /* v1.21.0 — filtro por cartão: os totais do topo já saem separados */
+    const porCartao = state.txCard
+      ? mes.filter((t) => cardOk(t.cardId, state.txCard))
+      : mes;
+    const inc = Store.sumIn(porCartao);
+    const out = Store.sumOut(porCartao);
+    /* o que o seletor de cartão CONTA: o mês com o filtro de entradas/
+       saídas, ainda SEM o filtro de cartão (a busca olha todos os meses) */
+    let base =
+      state.txFilter === "all"
+        ? mes
+        : mes.filter((t) => t.type === state.txFilter);
     /* busca: procura em TODOS os meses (nome, categoria, conta/cartão) */
     if (q)
-      list = Store.data.transactions.filter(
+      base = Store.data.transactions.filter(
         (t) =>
           (state.txFilter === "all" || t.type === state.txFilter) &&
           (String(t.note || "").toLowerCase().indexOf(q) > -1 ||
@@ -587,6 +599,10 @@
             destLabel(t).toLowerCase().indexOf(q) > -1 ||
             (t.amount / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }).indexOf(q) > -1)
       );
+    /* v1.21.0 — e a lista responde ao cartão escolhido */
+    let list = state.txCard
+      ? base.filter((t) => cardOk(t.cardId, state.txCard))
+      : base;
     list = list.sort((a, b) =>
       (b.date + String(b.createdAt)).localeCompare(a.date + String(a.createdAt))
     );
@@ -597,14 +613,16 @@
     const porCat = state.txAgrup === "cat";
 
     let body = "";
+    /* v1.21.0 — o recado diz também o cartão que ficou sem nada */
+    const recadoCard = state.txCard ? " " + esc(cardFiltroNome(state.txCard)) : "";
     if (!list.length) {
       body = q
         ? '<div class="empty"><div class="big">🔍</div><h3>Nada encontrado</h3>' +
           "<p>Nenhum lançamento com <b>“" + esc(state.busca.trim()) +
-          "”</b> — a busca olha todos os meses.</p>" +
+          "”</b>" + recadoCard + " — a busca olha todos os meses.</p>" +
           '<button class="btn ghost" data-act="busca-clear">Limpar busca</button></div>'
         : '<div class="empty"><div class="big">🗒️</div><h3>Nada por aqui</h3>' +
-          "<p>Nenhum lançamento em " + esc(monthLabel(state.month)) +
+          "<p>Nenhum lançamento em " + esc(monthLabel(state.month)) + recadoCard +
           '. Toque no botão <b>+</b> para registrar uma entrada ou saída.</p></div>';
     } else if (porCat) {
       /* por categoria: junta pelo ícone, maior valor primeiro */
@@ -668,6 +686,8 @@
       chip("in", "Entradas", state.txFilter, "tx") +
       chip("out", "Saídas", state.txFilter, "tx") +
       "</div>" +
+      /* v1.21.0 — separar os lançamentos por cartão */
+      cardFilter(base, state.txCard, "txcard") +
       /* conciliação com o extrato (v1.13.0) — só aparece se houver
          lançamento no mês, e mostra o quanto já foi conferido */
       (Store.txOfMonth(state.month).length
@@ -691,6 +711,76 @@
       '<button class="chip ' + (current === val ? "active" : "") +
       '" data-act="filter" data-kind="' + kind + '" data-f="' + val + '">' +
       esc(label) + "</button>"
+    );
+  }
+
+  /* =====================================================================
+     FILTRO POR CARTÃO (v1.21.0)
+     As telas de Lançamentos e de Terceiros ganham um seletor "Cartão"
+     para separar os gastos por cartão. "" = todos · "none" = o que NÃO
+     foi pago com cartão. As opções são só os cartões que aparecem na
+     lista (com a contagem ao lado) — menu curto, sem cartão morto.
+     ===================================================================== */
+  function cardOk(cardId, sel) {
+    if (!sel) return true;
+    if (sel === "none") return !cardId;
+    return !!cardId && cardId === sel;
+  }
+  /* nome do cartão escolhido, curto (para rótulos e textos) */
+  function cardFiltroCurto(sel) {
+    if (!sel) return "";
+    if (sel === "none") return "Sem cartão";
+    const c = Store.card(sel);
+    return c ? cardLabel(c) : "Cartão";
+  }
+  /* o mesmo nome encaixado numa frase: "no cartão Nubank •4321" */
+  function cardFiltroNome(sel) {
+    if (!sel) return "";
+    return sel === "none" ? "sem cartão" : "no cartão " + cardFiltroCurto(sel);
+  }
+  /* o seletor em si — some sozinho quando não há cartão nenhum na lista */
+  function cardFilter(items, sel, name) {
+    const cont = {};
+    const usados = [];
+    let sem = 0;
+    items.forEach((t) => {
+      if (t.cardId) {
+        if (!cont[t.cardId]) {
+          cont[t.cardId] = 0;
+          usados.push(t.cardId);
+        }
+        cont[t.cardId]++;
+      } else sem++;
+    });
+    /* o cartão escolhido segue nas opções mesmo sem lançamento no mês */
+    if (sel && sel !== "none" && !cont[sel]) {
+      cont[sel] = 0;
+      usados.push(sel);
+    }
+    /* sem cartão nenhum em jogo não há o que separar */
+    if (!usados.length && !sel) return "";
+    const nome = (id) => {
+      const c = Store.card(id);
+      return c ? cardLabel(c) : "Cartão removido";
+    };
+    return (
+      '<div class="field card-filter">' +
+      '<label for="' + name + '">Cartão</label>' +
+      '<select id="' + name + '" name="' + name + '" aria-label="Filtrar por cartão">' +
+      '<option value=""' + (sel ? "" : " selected") + ">💳 Todos os cartões (" +
+      items.length + ")</option>" +
+      usados
+        .map(
+          (id) =>
+            '<option value="' + esc(id) + '"' + (sel === id ? " selected" : "") +
+            ">" + esc(nome(id)) + " (" + cont[id] + ")</option>"
+        )
+        .join("") +
+      (sem || sel === "none"
+        ? '<option value="none"' + (sel === "none" ? " selected" : "") +
+          ">💰 Sem cartão (" + sem + ")</option>"
+        : "") +
+      "</select></div>"
     );
   }
 
@@ -1673,12 +1763,18 @@
     let all = semDevo.filter((t) => t.date.slice(0, 7) === state.month);
     if (pessoaSel)
       all = all.filter((t) => ((t.person || "").trim() || "Sem nome") === pessoaSel);
+    /* v1.21.0 — filtro por cartão: o seletor conta SEM ele, a lista COM ele */
+    const base3 = all;
+    if (state.thirdCard) all = all.filter((t) => cardOk(t.cardId, state.thirdCard));
     const open = all.filter((t) => t.status === "open");
     const paid = all.filter((t) => t.status === "paid");
     const sumOpen = open.reduce((s, t) => s + t.amount, 0);
     const sumPaid = paid.reduce((s, t) => s + t.amount, 0);
     /* o que falta receber contando TODOS os meses (linha extra no cartão) */
-    const sumOpenGeral = semDevo
+    const sumOpenGeral = (state.thirdCard
+      ? semDevo.filter((t) => cardOk(t.cardId, state.thirdCard))
+      : semDevo
+    )
       .filter((t) => t.status === "open")
       .reduce((s, t) => s + t.amount, 0);
     /* o que EU devo neste mês — aviso no topo (v1.16.0) */
@@ -1702,14 +1798,24 @@
       : "";
 
     const mes = esc(monthLabel(state.month));
+    /* v1.21.0 — seletor de cartão ao lado do de pessoa */
+    const selCartao = cardFilter(base3, state.thirdCard, "tdcard");
+    const filtros =
+      filtroPessoa || selCartao
+        ? '<div class="filtros-row">' + filtroPessoa + selCartao + "</div>"
+        : "";
+    /* recado do "nada por aqui" já dizendo quem e que cartão */
+    const semNada =
+      (pessoaSel ? " de " + esc(pessoaSel) : "") +
+      (state.thirdCard ? " " + esc(cardFiltroNome(state.thirdCard)) : "");
     const body = list.length
       ? '<div class="rows">' + list.map(rowThird).join("") + "</div>"
       : '<div class="empty"><div class="big">👥</div><h3>' +
         (state.thirdFilter === "paid"
-          ? "Nada devolvido" + (pessoaSel ? " de " + esc(pessoaSel) : "") + " em " + mes
+          ? "Nada devolvido" + semNada + " em " + mes
           : state.thirdFilter === "open"
-            ? "Nenhuma dívida em aberto" + (pessoaSel ? " de " + esc(pessoaSel) : "") + " em " + mes
-            : "Nada registrado" + (pessoaSel ? " de " + esc(pessoaSel) : "") + " em " + mes) +
+            ? "Nenhuma dívida em aberto" + semNada + " em " + mes
+            : "Nada registrado" + semNada + " em " + mes) +
         "</h3><p>Registre aqui quando alguém comprar usando <b>o seu cartão</b>. Assim você separa o que é gasto seu do gasto dos outros.</p>" +
         '<button class="btn" data-act="new-third">Novo gasto de terceiro</button></div>';
 
@@ -1719,17 +1825,22 @@
       monthNav() +
       "</div>" +
       menu +
-      filtroPessoa +
+      filtros +
 
       '<div class="card hero">' +
-      '<div class="label">A receber em ' + mes + (pessoaSel ? " · " + esc(pessoaSel) : "") + "</div>" +
+      '<div class="label">A receber em ' + mes +
+      (pessoaSel ? " · " + esc(pessoaSel) : "") +
+      (state.thirdCard ? " · " + esc(cardFiltroCurto(state.thirdCard)) : "") +
+      "</div>" +
       '<div class="value">' + fmt(sumOpen) + "</div>" +
       '<div class="row">' +
       '<div><div class="k"><i class="dot y"></i>Em aberto</div><div class="v">' + open.length + " lançamento(s)</div></div>" +
       '<div><div class="k"><i class="dot g"></i>Devolvido</div><div class="v">' + fmt(sumPaid) + "</div></div>" +
       "</div>" +
       (sumOpenGeral !== sumOpen
-        ? '<div class="hero-geral">Total em aberto (todos os meses): <b>' + fmt(sumOpenGeral) + "</b></div>"
+        ? '<div class="hero-geral">Total em aberto (todos os meses' +
+          (state.thirdCard ? " · " + esc(cardFiltroCurto(state.thirdCard)) : "") +
+          '): <b>' + fmt(sumOpenGeral) + "</b></div>"
         : "") +
       "</div>" +
 
@@ -4916,6 +5027,15 @@
     /* filtro por pessoa dentro da visão por mês */
     if (e.target.name === "tdpessoa") {
       state.thirdPerson = e.target.value;
+      render();
+    }
+    /* v1.21.0 — filtro por cartão nas telas de Lançamentos e Terceiros */
+    if (e.target.name === "txcard") {
+      state.txCard = e.target.value;
+      render();
+    }
+    if (e.target.name === "tdcard") {
+      state.thirdCard = e.target.value;
       render();
     }
     /* relatórios: categoria destacada e mês de comparação */

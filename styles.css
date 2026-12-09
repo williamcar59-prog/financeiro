@@ -1329,3 +1329,9 @@ body.nao-logado #app { display: none; }
 .par-card-info p { margin: 0 0 8px; }
 .par-card-info p:last-child { margin-bottom: 0; }
 .par-auto { margin-top: 8px; }
+
+/* ===== v1.21.0 — filtro por cartão (Lançamentos e Terceiros) ===== */
+.card-filter { margin: 2px 0 12px; }
+.card-filter select { font-weight: 600; }
+.filtros-row { display: flex; gap: 8px; }
+.filtros-row > * { flex: 1; min-width: 0; margin: 2px 0 12px; }
