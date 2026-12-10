@@ -124,6 +124,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 🤝 Contas divididas | Dentro do lançamento: marca **"essa conta foi dividida"**, o app lança o valor **inteiro** e cobra **a metade da outra pessoa** em Terceiros — no fim do mês é um toque em **"Marcar todos como devolvidos"**. **Ao receber o link da divisão**: sua metade vira lançamento e a outra metade aparece em **💸 Devo** (v1.16.0) |
 | 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem). **v1.22.0 põe cada gasto na sua aba** (engrenagem ⚙️ só status) **e a CONTA DIVIDIDA com a pessoa vinculada sincroniza sozinha**; **v1.22.2 garante que os lançamentos NÃO se misturam** (os seus só nos seus, os dela só nos dela) |
 | 🛵 iFood | **A sexta aba da barra**: os pedidos de comida de vocês dois num lugar só. **Total do mês, metade de cada e o saldo** ("falta R$ X para a Bete"). **＋ Novo pedido** com valor, data e **cartão** → vira lançamento normal com a categoria **🛵 iFood** (já conta em Relatórios, caixa e fatura). **Sincroniza nos dois lados** (criar/editar/excluir com ↩ Desfazer) — **v1.23.0** |
+| 🛡️ Reserva + 📊 Compatibilidade | **Marque 🛡️ as contas de emergência** (cofrinho, poupança) em Ajustes → 💰 Contas: elas ficam **fora do Disponível** da Home (que mostra *"🛡️ Reserva R$ X · total R$ Y"*), e transferir para elas **tira do disponível**. Embaixo do Caixa, o cartão **📊 Compatibilidade** diz se **dá para viver com o que entra**: ✅ sobrou / ⚠️ gastou a mais, com o mês e a **média de 3 meses** — **v1.24.0** |
 | 📊 Relatórios | Gráfico de 6 meses, ranking de categorias, médias, **filtro por categoria (com detalhe mês a mês)** e **⚖️ comparação de dois meses lado a lado** |
 | 🎯 Orçamento | **Limite por categoria no mês** (ex.: R$ 800 no mercado) com barra de progresso e **aviso quando chega perto ou estoura** |
 | 🔁 Contas fixas | Aluguel, luz, internet, assinaturas **e também entradas** (salário, rendimento): cadastro uma vez e o app **lança sozinho todo mês**, no dia marcado + lembrete de vencimento de fatura |
@@ -944,6 +945,41 @@ final do `SQL_COMPARTILHADO.sql`. **[rodado em 09/12/2026]**
 > **Adicionar pedido**. Veja o total e a metade de cada. No outro celular
 > (ou em outra conta), abra o app: o pedido aparece em **🛵 iFood** e
 > também em **🧾 Lançamentos** com a categoria iFood.
+
+### 🛡️ Reserva (cofrinho/poupança) + 📊 Compatibilidade (v1.24.0)
+
+Duas mudanças na **Home** para você saber **quanto dá para gastar** e se
+**o que entra cobre o que sai**:
+
+**1) Contas de reserva — o cofrinho fica fora do Disponível**
+
+Em **⚙️ Ajustes → 💰 Contas**, cada conta ganhou um quadradinho **🛡️**.
+Marque o **Cofrinho** e a **Poupança** (dinheiro de emergência) e:
+
+```
+Home → Disponível em dezembro
+       R$ 2.400,00              ← só banco + dinheiro
+       🛡️ Reserva R$ 800,00 · total R$ 3.200,00
+```
+
+- O número principal passa a ser o que **dá para gastar**;
+- **Transferir para o cofrinho tira do Disponível** (correto: é reserva);
+- **Nada some**: a reserva aparece na linha de baixo, com 🛡️ em cada
+  conta, e o total continua sendo o de sempre;
+- **Quem não marcar nenhuma conta não vê mudança nenhuma.**
+
+**2) 📊 Compatibilidade — dá para viver com o que entra?**
+
+Logo abaixo do Caixa aparece o veredicto:
+
+> **📊 Compatibilidade**
+> **✅ Sobrou R$ 320,00 este mês** *(ou* **⚠️ Gastou R$ 480,00 a mais
+> do que entrou***)*
+> Entrou R$ 5.000,00 · Saiu R$ 4.680,00 · média de 3 meses: +R$ 160,00/mês
+
+- Verde quando **entrou mais do que saiu**, vermelho quando não;
+- Mostra o **mês atual** e a **média dos últimos 3 meses**;
+- Só aparece se houver lançamento no mês (sem dado, sem veredicto).
 
 ### 🛒 Cada gasto na sua aba + conta dividida automática (v1.22.0 → v1.22.1)
 

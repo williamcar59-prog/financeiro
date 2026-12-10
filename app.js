@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.23.0";
+  const APP_VERSION = "1.24.0";
   const BUILD_DATE = "10/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -409,6 +409,11 @@
     const before = Store.balanceBefore(mk);
     const cash = before + saldo;
     const prevLabel = monthLabel(addMonths(mk, -1));
+    /* v1.24.0: o que DÁ PARA GASTAR × o que é RESERVA de emergência */
+    const disp = Store.caixaDisponivel(mk);
+    const resv = Store.caixaReserva(mk);
+    const antesDisp = Store.caixaDisponivel(addMonths(mk, -1));
+    const temReserva = resv !== 0 || Store.accounts().some((a) => a && a.reserva);
     const cards = Store.cards();
     /* "Faturas do mês" = só cartão de crédito: vale não tem fatura e
        empréstimo tem parcela própria (mostrada no rosto dele) */
@@ -439,14 +444,26 @@
 
     return (
       headerHome() +
-      /* caixa acumulado */
+      /* caixa acumulado — v1.24.0: sem reserva é o Caixa de sempre;
+         com reserva, o número principal vira o DISPONÍVEL e a reserva
+         aparece na linha embaixo (nada some) */
       '<div class="card hero">' +
-      '<div class="label">Caixa em ' + esc(monthLabel(mk)) + "</div>" +
-      '<div class="value' + (cash < 0 ? " neg" : "") + '">' + fmt(cash) + "</div>" +
+      '<div class="label">' +
+      (temReserva ? "Disponível em " : "Caixa em ") +
+      esc(monthLabel(mk)) +
+      "</div>" +
+      '<div class="value' + (disp < 0 ? " neg" : "") + '">' + fmt(disp) + "</div>" +
+      (temReserva
+        ? '<div class="carry">🛡️ Reserva ' +
+          fmt(resv) +
+          " · total " +
+          fmt(cash) +
+          "</div>"
+        : "") +
       '<div class="carry">' +
       (before === 0
         ? "→ Saldo anterior: nenhum (primeiro mês)"
-        : "↳ veio de " + esc(prevLabel) + ": " + fmt(before)) +
+        : "↳ veio de " + esc(prevLabel) + ": " + fmt(antesDisp)) +
       "</div>" +
       '<div class="row">' +
       '<div><div class="k"><i class="dot g"></i>Entradas</div><div class="v">' + fmt(inc) + "</div></div>" +
@@ -455,6 +472,9 @@
       "</div>" +
       cmpMesHtml(out) +
       "</div>" +
+
+      /* v1.24.0: o veredicto — dá para viver com o que entra? */
+      compatHtml(mk) +
 
       /* contas: saldo separado de cada uma (soma = caixa acima) */
       '<div class="sec-title">💰 Contas <button data-act="move">💸 transferir</button></div>' +
@@ -491,8 +511,46 @@
   /* linha de conta com saldo (usada no Painel) */
   function accRow(x) {
     return (
-      '<div class="acc-row"><span class="ai">' + (x.a.icon || "🏦") + " " + esc(x.a.name) + "</span>" +
+      '<div class="acc-row"><span class="ai">' + (x.a.icon || "🏦") + " " + esc(x.a.name) +
+      (x.a.reserva ? ' <span class="pill par-pill">🛡️</span>' : "") + "</span>" +
       '<b class="' + (x.v < 0 ? "neg" : "") + '">' + fmt(x.v) + "</b></div>"
+    );
+  }
+
+  /* v1.24.0 — o veredicto: dá para viver com o que entra?
+     Mostra o mês atual + a média dos últimos 3 meses (inclui o atual). */
+  function compatHtml(mk) {
+    const l = Store.txOfMonth(mk);
+    const inc = Store.sumIn(l);
+    const out = Store.sumOut(l);
+    if (!inc && !out) return "";
+    const dif = inc - out;
+    let mIn = 0,
+      mOut = 0;
+    [mk, addMonths(mk, -1), addMonths(mk, -2)].forEach((k) => {
+      const x = Store.txOfMonth(k);
+      mIn += Store.sumIn(x);
+      mOut += Store.sumOut(x);
+    });
+    const mDif = Math.round((mIn - mOut) / 3);
+    const ok = dif >= 0;
+    return (
+      '<div class="card compat ' + (ok ? "ok" : "warn") + '">' +
+      '<div class="compat-t">📊 Compatibilidade</div>' +
+      '<div class="compat-v">' +
+      (ok
+        ? "✅ Sobrou " + fmt(dif) + " este mês"
+        : "⚠️ Gastou " + fmt(-dif) + " a mais do que entrou") +
+      "</div>" +
+      '<div class="compat-s">Entrou ' +
+      fmt(inc) +
+      " · Saiu " +
+      fmt(out) +
+      " · média de 3 meses: " +
+      (mDif >= 0 ? "+" : "−") +
+      fmt(Math.abs(mDif)) +
+      "/mês</div>" +
+      "</div>"
     );
   }
 
@@ -3764,6 +3822,9 @@
           '<input name="o_' + a.id + '" inputmode="decimal" placeholder="0,00" value="' +
           (v ? (v / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "") +
           '"></div>' +
+          '<label class="acc-res" title="Reserva de emergência — fica FORA do Disponível da Home">' +
+          '<input type="checkbox" name="r_' + a.id + '"' + (a.reserva ? " checked" : "") + ">" +
+          "<span>🛡️</span></label>" +
           (usada
             ? ""
             : '<button type="button" class="rec-del" data-act="del-acc" data-id="' + a.id + '" title="Remover conta">×</button>') +
@@ -3799,7 +3860,9 @@
       '<button class="btn" type="submit">Salvar contas</button></div>' +
       "</form>" +
       '<div class="hint">Saldo inicial = o que você <b>já tem</b> em cada conta antes do primeiro lançamento. ' +
-      "A soma das contas é o <b>Caixa</b> do Painel (agora " + fmt(somaIni) + ").</div>" +
+      "A soma das contas é o <b>Caixa</b> do Painel (agora " + fmt(somaIni) + "). " +
+      "Marque com <b>🛡️</b> as contas de <b>EMERGÊNCIA</b> (cofrinho, poupança): " +
+      "elas ficam <b>fora do Disponível</b> da Home.</div>" +
       '<div class="field" style="margin-top:14px"><label>Nova conta</label>' +
       '<form data-form="acc" style="display:flex;gap:8px">' +
       '<input name="icon" value="🏦" maxlength="4" style="width:56px;text-align:center" aria-label="Ícone da conta">' +
@@ -5194,7 +5257,9 @@
         const nome = String(fd.get("n_" + a.id) || "").trim();
         Store.updateAccount(a.id, {
           name: nome || a.name,
-          opening: parseMoney(fd.get("o_" + a.id))
+          opening: parseMoney(fd.get("o_" + a.id)),
+          /* v1.24.0: 🛡️ reserva de emergência (cofrinho/poupança) */
+          reserva: !!fd.get("r_" + a.id)
         });
       });
       settingsSheet();

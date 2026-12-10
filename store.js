@@ -1110,6 +1110,21 @@
     cashAt(mk) {
       return Store.balanceBefore(mk) + Store.balanceOf(mk);
     },
+    /* ---------- v1.24.0: DISPONÍVEL × RESERVA -------------------------
+       O cofrinho/poupança marcado como 🛡️ Reserva é dinheiro de
+       EMERGÊNCIA: fica fora do "Disponível" (o que dá para gastar).
+       Soma POR CONTA (assim transferência conta certo: saiu do banco,
+       entrou no cofrinho). As duas somam o Caixa de sempre. */
+    caixaReserva(mk) {
+      return Store.accounts()
+        .filter((a) => a && a.reserva)
+        .reduce((s, a) => s + Store.accBalanceAt(a.id, mk), 0);
+    },
+    caixaDisponivel(mk) {
+      return Store.accounts()
+        .filter((a) => a && !a.reserva)
+        .reduce((s, a) => s + Store.accBalanceAt(a.id, mk), 0);
+    },
     /* gasto do mês já descontando o que é de terceiro
        (lançamentos feitos por terceiros entram em out_terceiros) */
     monthOutReal(mk) {
