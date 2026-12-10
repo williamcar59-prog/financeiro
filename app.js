@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.24.1";
+  const APP_VERSION = "1.25.0";
   const BUILD_DATE = "10/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -773,6 +773,15 @@
           '" data-act="tx-agrup" data-v="cat">🏷️ Por categoria</button>' +
           "</div>"
         : "") +
+      /* v1.25.0 — resumo 🛵 iFood: nos Lançamentos DELA (ou sem vínculo,
+         o total). No DONO ele fica na 👥 Terceiros, não aqui. */
+      (function () {
+        const p = Store.par.ativo();
+        if (p && Store.par.souDono(p)) return "";
+        if (q) return ""; /* com busca ativa, poluiria o resultado */
+        const r = resumoIFood(state.month);
+        return r ? cardResumoIFood(r, state.month) : "";
+      })() +
       body +
       recsSection()
     );
@@ -1921,6 +1930,14 @@
         : "") +
       "</div>" +
 
+      /* v1.25.0 — resumo 🛵 iFood (SÓ do dono, na 👥 Terceiros dele) */
+      (function () {
+        const p = Store.par.ativo();
+        if (!p || !Store.par.souDono(p)) return "";
+        const r = resumoIFood(state.month);
+        return r ? rowResumoIFoodTerceiro(r, state.month) : "";
+      })() +
+
       /* v1.15.0 — contas divididas no mês (iFood etc.): o resumo do que a
          pessoa deve SÓ dessas, separado do resto dos terceiros */
       (function () {
@@ -2221,11 +2238,68 @@
       esc(t.note || "Pedido") +
       "</div>" +
       '<div class="s">' +
+      /* v1.25.0: a compra foi para OUTRO ciclo (fatura) → mostra o dia
+         em que você comprou, igual aos lançamentos */
+      (t.boughtAt && t.boughtAt !== t.date
+        ? '<span class="pill bought-pill" title="Data da compra">comp. ' +
+          esc(ddmmaa(t.boughtAt)) +
+          "</span>"
+        : "") +
       '<span class="pill">' + esc(ddmmaa(t.date)) + "</span>" +
       '<span class="pill">' + esc(quem) + "</span>" +
       (c ? '<span class="pill card-pill">' + esc(cardLabel(c)) + "</span>" : "") +
       "</div></div>" +
       '<div class="row-val out">' + fmt(t.amount) + "</div></div>"
+    );
+  }
+
+  /* v1.25.0 — RESUMO 🛵 iFood do mês visível: calculado na hora a partir
+     dos pedidos (NÃO é lançamento — não grava, não sincroniza, some
+     sozinho se apagar um pedido). Cada um vê só a SUA metade (total ÷ 2)
+     quando há vínculo; sem vínculo, o total. */
+  function resumoIFood(mk) {
+    const doMes = Store.transactions().filter(
+      (t) => t && t.type === "out" && t.catId === "out_ifood" && t.date.slice(0, 7) === mk
+    );
+    if (!doMes.length) return null;
+    const total = doMes.reduce((s, t) => s + t.amount, 0);
+    const temPar = !!Store.par.ativo();
+    return {
+      n: doMes.length,
+      total: total,
+      temPar: temPar,
+      valor: temPar ? Math.round(total / 2) : total
+    };
+  }
+
+  /* a linha do resumo na 👥 Terceiros do dono (toca → abre a aba) */
+  function rowResumoIFoodTerceiro(r, mk) {
+    return (
+      '<div class="td-item ifood-res" data-act="goto" data-route="ifood" ' +
+      'role="button" tabindex="0" title="Ver todos os pedidos na aba 🛵 iFood">' +
+      '<div class="avatar">🛵</div>' +
+      '<div class="row-mid"><div class="t">iFood · ' + esc(monthLabel(mk)) + "</div>" +
+      '<div class="s"><span class="pill">sua metade</span>' +
+      '<span class="pill">' + r.n + " pedido(s)</span></div></div>" +
+      '<div style="text-align:right"><div class="row-val out">' + fmt(r.valor) + "</div>" +
+      '<div class="td-total-lbl">metade</div></div>' +
+      "</div>"
+    );
+  }
+
+  /* o card do resumo nos 🧾 Lançamentos (parceira, ou sem vínculo) */
+  function cardResumoIFood(r, mk) {
+    return (
+      '<div class="card ifood-res" data-act="goto" data-route="ifood" ' +
+      'role="button" tabindex="0" title="Ver todos os pedidos na aba 🛵 iFood">' +
+      '<div class="bk-resumo">🛵 iFood · ' + esc(monthLabel(mk)) + "</div>" +
+      '<div class="compat-v">' + fmt(r.valor) + "</div>" +
+      '<div class="compat-s">' +
+      (r.temPar ? "sua metade" : "total do mês") +
+      " · " +
+      r.n +
+      " pedido(s) · toque para ver os detalhes ›</div>" +
+      "</div>"
     );
   }
 
@@ -5828,15 +5902,29 @@
     } catch (e) {}
   }
 
-  /* v1.23.0 — salva um pedido novo (categoria iFood, sem parcelamento) */
+  /* v1.23.0 — salva um pedido novo (categoria iFood, sem parcelamento)
+     v1.25.0 — MESMA REGRA dos lançamentos: no cartão, a compra nasce na
+     fatura certa (vencimento). Vencimento dia 10 e comprei dia 6 com o
+     fechamento no dia 20 → cai no mês SEGUINTE. A data da compra fica
+     em `boughtAt` (pill "comp."). Sem cartão → usa a data digitada. */
   function savePedido(form, fd) {
     const valor = parseMoney(fd.get("amount"));
     if (!(valor > 0)) return toast("Informe o valor do pedido");
     const cardId = String(fd.get("cardId") || "");
+    let data = String(fd.get("date") || today());
+    let boughtAt = null;
+    if (cardId) {
+      const ciclo = Store.cicloFatura(cardId, data);
+      if (ciclo && ciclo.vence !== data) {
+        boughtAt = data;
+        data = ciclo.vence;
+      }
+    }
     const tx = Store.addTx({
       type: "out",
       amount: valor,
-      date: String(fd.get("date") || today()),
+      date: data,
+      boughtAt: boughtAt,
       note: String(fd.get("note") || "").trim(),
       catId: "out_ifood",
       cardId: cardId || null,

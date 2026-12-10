@@ -709,6 +709,10 @@ button {
 .acc-linha .acc-res input:checked + span { opacity: 1; }
 .acc-linha .rec-del { margin-right: -10px; }
 
+/* v1.25.0 — resumo 🛵 iFood (tocável → abre a aba) */
+.ifood-res { cursor: pointer; }
+.ifood-res:active { opacity: .75; }
+
 /* v1.24.0 — cartão de compatibilidade (entrou × saiu) na Home */
 .card.compat { border-left: 4px solid var(--line); }
 .card.compat.ok { border-left-color: var(--in); }
