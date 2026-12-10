@@ -122,7 +122,8 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 📈 Onde entrou o dinheiro | Ranking das **entradas** por categoria com % do total — é ali que aparece quanto rendeu o cofrinho |
 | 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **🔎 filtro por cartão (v1.21)**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, e **🍽️ contas divididas (iFood etc.)** com resumo do mês |
 | 🤝 Contas divididas | Dentro do lançamento: marca **"essa conta foi dividida"**, o app lança o valor **inteiro** e cobra **a metade da outra pessoa** em Terceiros — no fim do mês é um toque em **"Marcar todos como devolvidos"**. **Ao receber o link da divisão**: sua metade vira lançamento e a outra metade aparece em **💸 Devo** (v1.16.0) |
-| 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem). **v1.22.0 põe cada gasto na sua aba** (engrenagem ⚙️ só status; gasto vira lançamento 🤝 nos 🧾 Lançamentos dela) **e a CONTA DIVIDIDA com a pessoa vinculada sincroniza sozinha** |
+| 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem). **v1.22.0 põe cada gasto na sua aba** (engrenagem ⚙️ só status) **e a CONTA DIVIDIDA com a pessoa vinculada sincroniza sozinha**; **v1.22.2 garante que os lançamentos NÃO se misturam** (os seus só nos seus, os dela só nos dela) |
+| 🛵 iFood | **A sexta aba da barra**: os pedidos de comida de vocês dois num lugar só. **Total do mês, metade de cada e o saldo** ("falta R$ X para a Bete"). **＋ Novo pedido** com valor, data e **cartão** → vira lançamento normal com a categoria **🛵 iFood** (já conta em Relatórios, caixa e fatura). **Sincroniza nos dois lados** (criar/editar/excluir com ↩ Desfazer) — **v1.23.0** |
 | 📊 Relatórios | Gráfico de 6 meses, ranking de categorias, médias, **filtro por categoria (com detalhe mês a mês)** e **⚖️ comparação de dois meses lado a lado** |
 | 🎯 Orçamento | **Limite por categoria no mês** (ex.: R$ 800 no mercado) com barra de progresso e **aviso quando chega perto ou estoura** |
 | 🔁 Contas fixas | Aluguel, luz, internet, assinaturas **e também entradas** (salário, rendimento): cadastro uma vez e o app **lança sozinho todo mês**, no dia marcado + lembrete de vencimento de fatura |
@@ -896,6 +897,53 @@ olhar linha por linha.
 escolha o cartão (ou **💰 Sem cartão**) → toque em **💳 Todos os
 cartões** para voltar ao normal. Não muda nada nos seus dados — é só
 uma lente para olhar.
+
+### 💠 Disponível do cartão volta todo mês (v1.22.3 → v1.23.0)
+
+Na folha do cartão (e no rosto do cartão 🤝 que ela enxerga) aparece
+**"Limite usado X% · disponível Y"**. Esse número agora conta **só o que
+ainda está devido** — compras e parcelas **que vencem deste mês em
+diante**:
+
+- a fatura dos **meses passados sai sozinha** no início de cada ciclo →
+  o **Disponível volta ao limite automaticamente**, sem nenhuma
+  confirmação sua;
+- compras **atuais e parcelas futuras** continuam descontando (suas e as
+  de terceiros — o banco cobra tudo);
+- a **Fatura do mês** e as **Próx. faturas** continuam como sempre.
+
+> **Limite honesto deste modelo:** o app não sabe quando você pagou a
+> fatura (o pagamento é lançado como saída da conta, sem ligação com o
+> cartão), então se você **não pagar**, ele ainda assim libera o limite
+> no mês seguinte. Se um dia quiser precisão total, dá para criar um
+> botão **"Pago a fatura"** — mas aí seria uma confirmação mensal.
+
+### 🛵 iFood — pedidos de comida dos dois lados (v1.23.0)
+
+A **sexta aba da barra** (**🛵 iFood**) reúne os pedidos de comida de
+vocês dois — iFood, Rappi, restaurante, o que for.
+
+- **No topo:** total do mês · **metade de cada** · **quem pagou** e o
+  **saldo** (*"falta R$ 66,45 para a Bete"*) · número de pedidos;
+- **＋ Novo pedido** (botão verde): valor, data, **cartão** e obs. — vira
+  um **lançamento normal com a categoria 🛵 iFood**, então já conta em
+  Relatórios, caixa e fatura **sem contar em dobro**;
+- **Filtros:** mês (‹ ›) · **Todos / Eu / ela** (com o nome da pessoa) ·
+  **cartão** (reusa o seletor da v1.21);
+- **Sincroniza nos dois lados:** o pedido criado num celular aparece no
+  outro como lançamento (com o nome de quem pediu) e **excluir propaga**
+  para os dois — com **↩ Desfazer**;
+- **Sem vínculo?** A aba funciona **só local** e passa a sincronizar
+  quando vocês vincularem (o que ficou pendente vai junto na primeira
+  sincronização).
+
+**SQL:** a tabela `pedidos_par` (RLS só para vocês dois) está no bloco
+final do `SQL_COMPARTILHADO.sql`. **[rodado em 09/12/2026]**
+
+> 🔎 Para conferir: toque em **🛵 iFood** → **＋** → valor + cartão →
+> **Adicionar pedido**. Veja o total e a metade de cada. No outro celular
+> (ou em outra conta), abra o app: o pedido aparece em **🛵 iFood** e
+> também em **🧾 Lançamentos** com a categoria iFood.
 
 ### 🛒 Cada gasto na sua aba + conta dividida automática (v1.22.0 → v1.22.1)
 

@@ -8,8 +8,8 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.22.2";
-  const BUILD_DATE = "09/12/2026"; /* data da publicação */
+  const APP_VERSION = "1.23.0";
+  const BUILD_DATE = "10/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -126,6 +126,9 @@
        "" = todos · "none" = o que NÃO foi pago com cartão */
     txCard: "",
     thirdCard: "",
+    /* v1.23.0 — aba 🛵 iFood: filtro por quem ("", "eu", "ela") e cartão */
+    ifoodQuem: "",
+    ifoodCard: "",
     /* busca de lançamentos (lupa) */
     busca: "",
     /* agrupamento da lista: "dia" (padrão) · "cat" (por categoria) */
@@ -294,14 +297,19 @@
     /* v1.20 - o lançamento era num cartão 🤝 (tinha gasto no vínculo)?
        Excluir AQUI apaga o gasto dos DOIS lados; o "Desfazer" traz os
        dois de volta. Mesma regra do botão 🗑 dos Terceiros.
-       v1.22 - era uma divisão automática? Ela some (e volta) junto. */
+       v1.22 - era uma divisão automática? Ela some (e volta) junto.
+       v1.23 - era um pedido da aba 🛵? Ele some (e volta) junto. */
     const espelhar = function (x) {
       if (x && x.gastoId) Store.par.removerGasto(x.gastoId).catch(function () {});
       if (x && x.divId) Store.par.removerDivisao(x.divId).catch(function () {});
+      if (x && x.pedidoId && Store.pedidos)
+        Store.pedidos.remover(x).catch(function () {});
     };
     const desfazerGasto = function (x) {
       if (x && x.gastoId) Store.par.restaurarGasto(x.gastoId).catch(function () {});
       if (x && x.divId) Store.par.reabrirDivisao(x.divId).catch(function () {});
+      if (x && x.pedidoId && Store.pedidos)
+        Store.pedidos.restaurar(x).catch(function () {});
     };
     if (tudo) {
       const itens = Store.txGroup(gid).map((x) => Object.assign({}, x));
@@ -2106,6 +2114,155 @@
   /* =====================================================================
      TELA: RELATÓRIOS
      ===================================================================== */
+  /* =====================================================================
+     TELA: 🛵 iFood — pedidos de comida dos DOIS lados (v1.23.0)
+     O pedido É um lançamento normal (categoria iFood): por isso ele já
+     conta em Relatórios, caixa e fatura — aqui fica só a VISÃO com o
+     total do mês, a divisão de 50/50 e o saldo entre vocês.
+     ===================================================================== */
+  /* folha de novo pedido (v1.23.0) — rápida: valor, data, cartão, obs.
+     O "quem pediu" é quem está criando (eu), então não precisa de campo. */
+  function pedidoSheet() {
+    const cards = pagaveis();
+    const opts =
+      '<option value="">— sem cartão —</option>' +
+      cards
+        .map(
+          (c) =>
+            '<option value="' + esc(c.id) + '">' + esc(cardLabel(c)) + "</option>"
+        )
+        .join("");
+    openSheet(
+      "<h2>🛵 Novo pedido</h2>" +
+      '<p class="hint">Vira um lançamento normal com a categoria <b>iFood</b> — ' +
+      "já conta em Relatórios, caixa e fatura, e sincroniza com o outro aparelho.</p>" +
+      '<form data-form="pedido">' +
+      '<div class="field"><label>Valor</label><div class="amount-wrap"><span class="cur">R$</span>' +
+      '<input name="amount" inputmode="decimal" placeholder="0,00" required></div></div>' +
+      '<div class="row2"><div class="field"><label>Data</label>' +
+      '<input type="date" name="date" value="' + today() + '"></div>' +
+      '<div class="field"><label>Cartão</label><select name="cardId">' +
+      opts +
+      "</select></div></div>" +
+      '<div class="field"><label>Loja / obs.</label><input name="note" maxlength="80" ' +
+      'placeholder="Ex.: iFood, Rappi, pizzaria..."></div>' +
+      '<div class="form-actions"><button class="btn" type="submit">✅ Adicionar pedido</button></div>' +
+      "</form>"
+    );
+  }
+
+  function rowPedido(t) {
+    const c = t.cardId ? Store.card(t.cardId) : null;
+    const p = Store.par.ativo();
+    const quem =
+      t.pedidoQuem === "ela" ? (p ? parNome(p) : "ela") : "você";
+    return (
+      '<div class="row-item" data-act="edit-tx" data-id="' + t.id + '">' +
+      '<div class="row-ico">🛵</div>' +
+      '<div class="row-mid"><div class="t">' +
+      esc(t.note || "Pedido") +
+      "</div>" +
+      '<div class="s">' +
+      '<span class="pill">' + esc(ddmmaa(t.date)) + "</span>" +
+      '<span class="pill">' + esc(quem) + "</span>" +
+      (c ? '<span class="pill card-pill">' + esc(cardLabel(c)) + "</span>" : "") +
+      "</div></div>" +
+      '<div class="row-val out">' + fmt(t.amount) + "</div></div>"
+    );
+  }
+
+  function viewIfood() {
+    const mk = state.month;
+    const todos = Store.transactions().filter(
+      (t) => t && t.type === "out" && t.catId === "out_ifood"
+    );
+    const doMes = todos.filter((t) => t.date.slice(0, 7) === mk);
+    const total = doMes.reduce((s, t) => s + t.amount, 0);
+    const eu = doMes
+      .filter((t) => t.pedidoQuem !== "ela")
+      .reduce((s, t) => s + t.amount, 0);
+    const ela = total - eu;
+    const temPar = !!Store.par.ativo();
+    /* o nome do OUTRO lado — em vez de "Ela/Ele", que no celular dela
+       sairia ao contrário (v1.23.0) */
+    const nomeOutro = temPar ? parNome(Store.par.ativo()) : "";
+    const metade = Math.round(total / 2);
+    const saldo = eu - metade; /* >0 = ela ainda deve para você */
+    const nEu = doMes.filter((t) => t.pedidoQuem !== "ela").length;
+    const nEla = doMes.length - nEu;
+
+    let lista = doMes;
+    if (state.ifoodQuem === "eu")
+      lista = doMes.filter((t) => t.pedidoQuem !== "ela");
+    else if (state.ifoodQuem === "ela")
+      lista = doMes.filter((t) => t.pedidoQuem === "ela");
+    if (state.ifoodCard)
+      lista = lista.filter((t) => cardOk(t.cardId, state.ifoodCard));
+    lista = lista
+      .slice()
+      .sort((a, b) =>
+        (b.date + String(b.createdAt || "")).localeCompare(
+          a.date + String(a.createdAt || "")
+        )
+      );
+
+    const chips =
+      '<div class="chips">' +
+      chip("all", "Todos (" + doMes.length + ")", state.ifoodQuem, "ifood") +
+      chip("eu", "Eu (" + nEu + ")", state.ifoodQuem, "ifood") +
+      (temPar
+        ? chip("ela", esc(nomeOutro || "Ela") + " (" + nEla + ")", state.ifoodQuem, "ifood")
+        : "") +
+      "</div>";
+    const selCartao = cardFilter(doMes, state.ifoodCard, "ifoodcard");
+    const filtros = selCartao
+      ? '<div class="filtros-row">' + selCartao + "</div>"
+      : "";
+
+    const corpo = lista.length
+      ? '<div class="rows">' + lista.map(rowPedido).join("") + "</div>"
+      : '<div class="empty"><div class="big">🛵</div><h3>Nenhum pedido em ' +
+        esc(monthLabel(mk)) +
+        "</h3><p>Toque em <b>＋</b> para registrar o primeiro pedido.</p></div>";
+
+    return (
+      '<div class="top"><div><h1>🛵 iFood</h1>' +
+      '<div class="sub">Pedidos de comida · ' + esc(monthLabel(mk)) + "</div></div>" +
+      monthNav() +
+      "</div>" +
+      '<div class="card hero">' +
+      '<div class="label">Total do mês</div>' +
+      '<div class="value">' + fmt(total) + "</div>" +
+      '<div class="row">' +
+      '<div><div class="k"><i class="dot b"></i>Pedidos</div><div class="v">' +
+      doMes.length +
+      "</div></div>" +
+      '<div><div class="k"><i class="dot y"></i>Metade de cada</div><div class="v">' +
+      fmt(metade) +
+      "</div></div>" +
+      "</div>" +
+      (temPar
+        ? '<div class="hero-geral">Você pagou <b>' +
+          fmt(eu) +
+          "</b> · " +
+          esc(nomeOutro || "Ela") +
+          " pagou <b>" +
+          fmt(ela) +
+          "</b> — " +
+          (saldo > 0
+            ? "falta <b>" + fmt(saldo) + "</b> para " + esc(nomeOutro || "ela")
+            : saldo < 0
+              ? "falta <b>" + fmt(-saldo) + "</b> para você"
+              : "tudo certo ✓") +
+          "</div>"
+        : '<div class="hero-geral">Você pagou <b>' + fmt(eu) + "</b></div>") +
+      "</div>" +
+      chips +
+      filtros +
+      corpo
+    );
+  }
+
   function viewReport() {
     const cur = state.month;
     const months = [];
@@ -3821,6 +3978,8 @@
     tx: viewTx,
     cards: viewCards,
     third: viewThird,
+    /* pedidos de comida dos DOIS lados (v1.23.0) */
+    ifood: viewIfood,
     report: viewReport,
     /* gasto recebido por QR/link (v1.9.0) */
     receber: viewReceber,
@@ -3847,18 +4006,28 @@
     $$("#tabbar button").forEach((b) =>
       b.classList.toggle("active", b.dataset.route === state.route)
     );
-    /* FAB: novo lançamento em Início/Lançamentos e novo gasto de terceiro em
-       Terceiros — mesma disposição das duas telas */
+    /* FAB: novo lançamento em Início/Lançamentos, novo gasto de terceiro em
+       Terceiros e novo pedido na aba 🛵 — mesma disposição das telas */
     const ehTerceiros = state.route === "third";
+    const ehIfood = state.route === "ifood";
     $("#fab").hidden = !(
       ehTerceiros ||
+      ehIfood ||
       state.route === "home" ||
       state.route === "tx"
     );
-    $("#fab").dataset.act = ehTerceiros ? "new-third" : "new-tx";
+    $("#fab").dataset.act = ehTerceiros
+      ? "new-third"
+      : ehIfood
+        ? "new-pedido"
+        : "new-tx";
     $("#fab").setAttribute(
       "aria-label",
-      ehTerceiros ? "Novo gasto de terceiro" : "Novo lançamento"
+      ehTerceiros
+        ? "Novo gasto de terceiro"
+        : ehIfood
+          ? "Novo pedido"
+          : "Novo lançamento"
     );
     if (location.hash.slice(1) !== hashAtual().slice(1))
       history.replaceState(null, "", hashAtual());
@@ -4057,6 +4226,7 @@
     month(el) { state.month = addMonths(state.month, Number(el.dataset.d)); render(); },
     filter(el) {
       if (el.dataset.kind === "tx") state.txFilter = el.dataset.f;
+      else if (el.dataset.kind === "ifood") state.ifoodQuem = el.dataset.f;
       else state.thirdFilter = el.dataset.f;
       render();
     },
@@ -4619,6 +4789,7 @@
     },
 
     "new-third"() { thirdSheet(null); },
+    "new-pedido"() { pedidoSheet(); },
     "edit-third"(el) { thirdSheet(el.dataset.id); },
     "toggle-third"(el) {
       const t = Store.thirdItem(el.dataset.id);
@@ -4916,6 +5087,11 @@
       state.thirdCard = e.target.value;
       render();
     }
+    /* v1.23.0 — filtro por cartão da aba 🛵 iFood */
+    if (e.target.name === "ifoodcard") {
+      state.ifoodCard = e.target.value;
+      render();
+    }
     /* relatórios: categoria destacada e mês de comparação */
     if (e.target.name === "repcat") {
       state.repCat = e.target.value;
@@ -5011,6 +5187,8 @@
     if (kind === "tx") return saveTx(form, fd);
     if (kind === "card") return saveCard(form, fd);
     if (kind === "third") return saveThird(form, fd);
+    /* v1.23.0 — pedido da aba 🛵 iFood */
+    if (kind === "pedido") return savePedido(form, fd);
     if (kind === "openings") {
       Store.accounts().forEach((a) => {
         const nome = String(fd.get("n_" + a.id) || "").trim();
@@ -5209,6 +5387,8 @@
     const id = form.dataset.id;
     if (id) {
       Store.updateTx(id, base);
+      /* v1.23.0: pedido editado → empurra a mudança */
+      if (base.catId === "out_ifood") empurraPedido(Store.tx(id));
       const msgSplit = aplicarSplit(form, id, base, splitOk);
       toast("Lançamento atualizado" + (msgSplit ? " · " + msgSplit : ""));
     } else {
@@ -5254,6 +5434,8 @@
         );
       } else {
         const novo = Store.addTx(base);
+        /* v1.23.0: pedido novo pela folha normal → já vai pro servidor */
+        if (base.catId === "out_ifood") empurraPedido(novo);
         const msgSplit = aplicarSplit(form, novo.id, base, splitOk);
         toast(
           "Lançamento adicionado" +
@@ -5469,6 +5651,39 @@
       Store.par.enviarDivisao(t).catch(function () {});
       Store.par.enviarMeuTerceiro(t).catch(function () {});
     } catch (e) {}
+  }
+
+  /* v1.23.0 — pedido da aba 🛵: vai pro servidor agora; se a rede
+     falhar, a varredura do puxar empurra sozinha na próxima. */
+  function empurraPedido(t) {
+    if (!t || !Store.pedidos) return;
+    try {
+      Store.pedidos.enviar(t).catch(function () {});
+    } catch (e) {}
+  }
+
+  /* v1.23.0 — salva um pedido novo (categoria iFood, sem parcelamento) */
+  function savePedido(form, fd) {
+    const valor = parseMoney(fd.get("amount"));
+    if (!(valor > 0)) return toast("Informe o valor do pedido");
+    const cardId = String(fd.get("cardId") || "");
+    const tx = Store.addTx({
+      type: "out",
+      amount: valor,
+      date: String(fd.get("date") || today()),
+      note: String(fd.get("note") || "").trim(),
+      catId: "out_ifood",
+      cardId: cardId || null,
+      accId: cardId ? null : Store.defaultAccId(),
+      pedidoQuem: "eu"
+    });
+    empurraPedido(tx);
+    closeSheet();
+    render();
+    toast(
+      "Pedido registrado ✓" +
+        (Store.par.ativo() ? "" : " · só local (sem vínculo)")
+    );
   }
 
   function saveThird(form, fd) {

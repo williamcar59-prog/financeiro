@@ -316,6 +316,7 @@
   const DEFAULT_CATS = [
     { id: "out_moradia", kind: "out", name: "Moradia", icon: "🏠" },
     { id: "out_alimentacao", kind: "out", name: "Alimentação", icon: "🍽️" },
+    { id: "out_ifood", kind: "out", name: "iFood", icon: "🛵" },
     { id: "out_transporte", kind: "out", name: "Transporte", icon: "🚗" },
     { id: "out_saude", kind: "out", name: "Saúde", icon: "💊" },
     { id: "out_educacao", kind: "out", name: "Educação", icon: "📚" },
@@ -995,12 +996,23 @@
         .reduce((s, t) => s + t.amount, 0);
       return mine + others;
     },
+    /* QUANTO DO LIMITE ESTÁ USADO (v1.22.3): só o que VENCE deste mês em
+       diante. Antes somava TODAS as compras de sempre (minhas + de
+       terceiros) e o "disponível" só encolhia — nunca voltava, porque o
+       app não sabe quando a fatura foi paga. Assim a fatura dos meses
+       passados sai sozinha no início de cada ciclo e o limite restaura
+       sem nenhuma confirmação do usuário. */
     cardUsed(cardId) {
+      const d = new Date();
+      const mk =
+        d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
       const mine = Store.data.transactions
-        .filter((t) => t.cardId === cardId && t.type === "out")
+        .filter(
+          (t) => t.cardId === cardId && t.type === "out" && t.date.slice(0, 7) >= mk
+        )
         .reduce((s, t) => s + t.amount, 0);
       const others = Store.data.third
-        .filter((t) => t.cardId === cardId)
+        .filter((t) => t.cardId === cardId && t.date.slice(0, 7) >= mk)
         .reduce((s, t) => s + t.amount, 0);
       return mine + others;
     },
@@ -1374,6 +1386,38 @@
       localStorage.setItem(gastosKey(), JSON.stringify(lista || []));
     } catch (e) {}
   }
+  /* ===================== v1.23.0: pedidos da aba 🛵 ====================
+     O pedido é um LANÇAMENTO normal (categoria iFood) no aparelho de quem
+     criou; estas linhas são o que viaja para o outro celular ver/editar/
+     excluir — mesmo desenho de gastos_par (cache local + empurrão + espelho). */
+  function pedidosKey() {
+    const s = readSession();
+    return "fin_pedidos_v1::" + (s && s.user_id ? s.user_id : "anon");
+  }
+  function lerPedidos() {
+    try {
+      const l = JSON.parse(localStorage.getItem(pedidosKey()) || "[]");
+      return Array.isArray(l) ? l : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function gravarPedidos(lista) {
+    try {
+      localStorage.setItem(pedidosKey(), JSON.stringify(lista || []));
+    } catch (e) {}
+  }
+  function uuidPedido() {
+    if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+      const r = (Math.random() * 16) | 0;
+      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    });
+  }
+  /* o lançamento é um pedido da aba 🛵 iFood? */
+  function ehPedido(t) {
+    return !!(t && t.type === "out" && t.catId === "out_ifood");
+  }
   /* id gerado AQUI de propósito: o mesmo id em reenvio não duplica a linha */
   function uuidGasto() {
     if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
@@ -1557,6 +1601,11 @@
         Store.par.resumoEspelho =
           (Store.par.resumoEspelho ? Store.par.resumoEspelho + " · " : "") +
           partes2.filter(Boolean).join(" · ");
+      /* v1.23.0: pedidos da aba 🛵 iFood — empurra os meus e espelha os
+         dela (mesmo ritmo do resto da sincronização) */
+      try {
+        await Store.pedidos.sincronizar();
+      } catch (e) {}
       /* v1.18: se eu sou o dono e o cartão mudou desde a última vez,
          reempurra a projeção. Falha aqui NÃO derruba a sincronização. */
       try {
@@ -2641,6 +2690,188 @@
           apagados: apagados,
           ligados: ligados
         };
+      return null;
+    }
+  };
+
+  /* ===================== v1.23.0: pedidos da aba 🛵 ====================
+     Sincroniza os PEDIDOS (lançamentos com a categoria iFood) entre os
+     dois aparelhos do vínculo — mesmo desenho de gastos_par:
+       · `enviar()`  — o lançamento vira linha no servidor (POST/PATCH),
+                       idempotente por `pedidoId` e só manda o que mudou
+                       (compara com `pedidoHash`, a última versão que eu
+                       conheço do servidor);
+       · `sincronizar()` — baixa as linhas → empurra as minhas → espelha
+                       nas linhas locais (cria, atualiza, apaga com
+                       `removido_em`). Se o empurra falhar (sem rede), NÃO
+                       espelha nesta rodada — senão a edição local seria
+                       apagada; o próximo puxar tenta de novo.
+     Sem vínculo ativo tudo fica local (a aba funciona); ao vincular, a
+     varredura empurra o que ficou pendente. */
+  Store.pedidos = {
+    /* lançamento local → linha no servidor */
+    async enviar(tx) {
+      const p = Store.par.ativo();
+      if (!p || !ehPedido(tx)) return null;
+      const valor = Math.round(Number(tx.amount) || 0);
+      if (valor <= 0) return null;
+      const body = {
+        par_id: p.id,
+        valor: valor,
+        data: tx.date,
+        nota: String(tx.note || "").slice(0, 120) || null,
+        card_id: tx.cardId || null
+      };
+      const meuHash = JSON.stringify([
+        body.valor, body.data, body.nota, body.card_id
+      ]);
+      if (tx.pedidoId) {
+        /* já tem linha: só manda se mudou DESDE a última vez que eu
+           sincronizei (senão eu sobrescreveria a edição do outro lado) */
+        if (tx.pedidoHash === meuHash) return tx.pedidoId;
+        await supa("/rest/v1/pedidos_par?id=eq." + encodeURIComponent(tx.pedidoId), {
+          method: "PATCH",
+          body: JSON.stringify(body)
+        });
+        const l = lerPedidos().map(function (r) {
+          if (!r || r.id !== tx.pedidoId) return r;
+          return Object.assign({}, r, body, {
+            atualizado_em: new Date().toISOString()
+          });
+        });
+        gravarPedidos(l);
+        Store.updateTx(tx.id, { pedidoHash: meuHash });
+        return tx.pedidoId;
+      }
+      const vivo = await sessaoViva();
+      const row = Object.assign({ id: uuidPedido(), autor: vivo.user_id }, body);
+      const resp = await supa("/rest/v1/pedidos_par", {
+        method: "POST",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(row)
+      });
+      const salvo = resp && resp[0] ? resp[0] : row;
+      const l = lerPedidos();
+      if (!l.some((r) => r && r.id === salvo.id)) l.push(salvo);
+      gravarPedidos(l);
+      Store.updateTx(tx.id, {
+        pedidoId: salvo.id,
+        pedidoQuem: "eu",
+        pedidoHash: meuHash
+      });
+      return salvo.id;
+    },
+
+    /* exclusão propagada (o "Desfazer" da UI chama restaurar) */
+    async remover(tx) {
+      if (!tx || !tx.pedidoId) return false;
+      await supa("/rest/v1/pedidos_par?id=eq." + encodeURIComponent(tx.pedidoId), {
+        method: "PATCH",
+        body: JSON.stringify({ removido_em: new Date().toISOString() })
+      });
+      return true;
+    },
+    async restaurar(tx) {
+      if (!tx || !tx.pedidoId) return false;
+      await supa("/rest/v1/pedidos_par?id=eq." + encodeURIComponent(tx.pedidoId), {
+        method: "PATCH",
+        body: JSON.stringify({ removido_em: null })
+      });
+      return true;
+    },
+
+    /* a sincronização inteira: baixa → empurra → espelha */
+    async sincronizar() {
+      const p = Store.par.ativo();
+      if (!p) return null;
+      /* 1) baixa as linhas (sem rede, usa o cache — leitura offline) */
+      let baixou = false;
+      try {
+        const resp = await supa("/rest/v1/pedidos_par?select=*&order=criado_em");
+        if (Array.isArray(resp)) {
+          gravarPedidos(resp);
+          baixou = true;
+        }
+      } catch (e) {}
+      const linhas = lerPedidos();
+
+      /* 2) empurra o que mudou localmente — ANTES do espelho, para que a
+          minha edição chegue ao servidor primeiro e o cache já saia
+          atualizado (aí o espelho não tem o que apagar) */
+      const meus = Store.data.transactions.filter(ehPedido);
+      let falhou = false;
+      for (let i = 0; i < meus.length; i++) {
+        try {
+          await Store.pedidos.enviar(meus[i]);
+        } catch (e) {
+          falhou = true;
+        }
+      }
+      if (falhou) return null; /* sem rede: não espelha nesta rodada */
+
+      /* 3) espelha as linhas nos lançamentos locais */
+      const meu = uidAtual();
+      const vivos = {};
+      linhas.forEach((r) => {
+        if (r && !r.removido_em && r.par_id === p.id) vivos[r.id] = true;
+      });
+      let criados = 0,
+        atualizados = 0,
+        apagados = 0;
+      if (baixou) {
+        /* linha excluída / sumiu do servidor → o lançamento some */
+        Store.data.transactions.slice().forEach(function (t) {
+          if (!t || !t.pedidoId || vivos[t.pedidoId]) return;
+          Store.removeTx(t.id);
+          apagados++;
+        });
+      }
+      linhas.forEach(function (r) {
+        if (!r || r.removido_em || r.par_id !== p.id) return;
+        /* quem pediu, do MEU ponto de vista: "eu" se fui eu que criei */
+        const quem = meu && r.autor === meu ? "eu" : "ela";
+        const copia = r.card_id
+          ? Store.data.cards.find((c) => c && c.par === r.card_id) || null
+          : null;
+        const hash = JSON.stringify([
+          Math.round(Number(r.valor) || 0),
+          r.data,
+          String(r.nota || "").slice(0, 120) || null,
+          r.card_id || null
+        ]);
+        let t = Store.data.transactions.find((x) => x && x.pedidoId === r.id);
+        if (!t) {
+          Store.addTx({
+            type: "out",
+            amount: Math.round(Number(r.valor) || 0),
+            date: r.data,
+            note: r.nota || "",
+            catId: "out_ifood",
+            cardId: copia ? copia.id : null,
+            accId: copia ? null : Store.defaultAccId(),
+            pedidoId: r.id,
+            pedidoQuem: quem,
+            pedidoHash: hash
+          });
+          criados++;
+          return;
+        }
+        const patch = {};
+        if (Number(t.amount) !== Math.round(Number(r.valor) || 0))
+          patch.amount = Math.round(Number(r.valor) || 0);
+        if (t.date !== r.data) patch.date = r.data;
+        if (String(t.note || "") !== String(r.nota || "")) patch.note = r.nota || "";
+        const cardId = copia ? copia.id : null;
+        if ((t.cardId || null) !== cardId) patch.cardId = cardId;
+        if (t.pedidoHash !== hash) patch.pedidoHash = hash;
+        if (t.pedidoQuem !== quem) patch.pedidoQuem = quem;
+        if (Object.keys(patch).length) {
+          Store.updateTx(t.id, patch);
+          atualizados++;
+        }
+      });
+      if (criados || atualizados || apagados)
+        return { criados: criados, atualizados: atualizados, apagados: apagados };
       return null;
     }
   };

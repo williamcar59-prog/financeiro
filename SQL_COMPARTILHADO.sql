@@ -221,3 +221,57 @@ create policy "divisoes delete" on public.divisoes_par for delete to authenticat
 grant select, insert, update, delete on public.divisoes_par to authenticated;
 
 -- pronto: a conta dividida com a pessoa vinculada sincroniza sozinha.
+
+-- =====================================================================
+-- v1.23.0 — ABA 🛵 iFood (pedidos de comida dos DOIS lados)
+-- (rodar UMA vez; seguro rodar de novo — é idempotente)
+-- =====================================================================
+-- o pedido nasce como LANÇAMENTO normal (categoria 🛵 iFood) no aparelho
+-- de quem criou; esta linha é o que viaja para o outro celular VER,
+-- editar e excluir — mesmo padrão de gastos_par / divisoes_par.
+create table if not exists public.pedidos_par (
+  id            uuid primary key default gen_random_uuid(),
+  par_id        uuid not null references public.pares(id) on delete cascade,
+  autor         uuid not null default auth.uid(),
+  valor         int not null check (valor > 0),   -- centavos
+  data          date not null default current_date,
+  nota          text,                 -- loja / observação
+  card_id       text,                 -- cartão usado (id local de quem criou)
+  removido_em   timestamptz,           -- exclusão propagada
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+
+alter table public.pedidos_par enable row level security;
+
+drop policy if exists "pedidos select" on public.pedidos_par;
+create policy "pedidos select" on public.pedidos_par for select to authenticated
+  using (exists (select 1 from public.pares p
+                 where p.id = par_id
+                   and (p.dono = auth.uid() or p.parceiro = auth.uid())));
+
+drop policy if exists "pedidos insert" on public.pedidos_par;
+create policy "pedidos insert" on public.pedidos_par for insert to authenticated
+  with check (auth.uid() = autor and
+              exists (select 1 from public.pares p
+                      where p.id = par_id
+                        and (p.dono = auth.uid() or p.parceiro = auth.uid())));
+
+drop policy if exists "pedidos update" on public.pedidos_par;
+create policy "pedidos update" on public.pedidos_par for update to authenticated
+  using (exists (select 1 from public.pares p
+                 where p.id = par_id
+                   and (p.dono = auth.uid() or p.parceiro = auth.uid())))
+  with check (exists (select 1 from public.pares p
+                      where p.id = par_id
+                        and (p.dono = auth.uid() or p.parceiro = auth.uid())));
+
+drop policy if exists "pedidos delete" on public.pedidos_par;
+create policy "pedidos delete" on public.pedidos_par for delete to authenticated
+  using (exists (select 1 from public.pares p
+                 where p.id = par_id
+                   and (p.dono = auth.uid() or p.parceiro = auth.uid())));
+
+grant select, insert, update, delete on public.pedidos_par to authenticated;
+
+-- pronto: o pedido feito num celular aparece no outro.
