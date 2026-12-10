@@ -820,13 +820,15 @@ pessoa fizer **no seu cartão** apareçam sozinhos nos seus **👥 Terceiros**.
    engrenagem ⚙️ **perdeu a lista "🛒 Gastos no cartão" e todos os
    botões** (＋ Lançar gasto / 📥 Importar / 🗑): ela mostra **só o
    status do vínculo e um aviso dizendo aonde o gasto mora** (dono →
-   **👥 Terceiros**; parceira → **🧾 Lançamentos**). Os gastos passam a
-   nascer sozinhos pelos caminhos de sempre:
-   - **ela lança normalmente com o cartão 🤝** → vira gasto **na hora** e
-     aparece nos seus **🧾 Lançamentos** com a pill **🤝 compartilhado**;
+   **👥 Terceiros**). Os gastos passam a nascer sozinhos pelos caminhos
+   de sempre:
+   - **ela lança normalmente com o cartão 🤝** → o gasto **nasce na hora**
+     e cai nos **seus 👥 Terceiros**; **os lançamentos não se misturam
+     (v1.22.2)** — os dela ficam no aparelho dela, os seus em 🧾
+     Lançamentos;
    - **você registra um terceiro no 👥 Terceiros com o cartão 🤝** → ele
-     vira **gasto do vínculo na hora** (chega no aparelho dela como
-     lançamento) — era a forma mais rápida de dizer "ela gastou X";
+     vira **gasto do vínculo na hora** (era a forma mais rápida de dizer
+     "ela gastou X") — e fica nos **seus 👥 Terceiros**;
    - **excluir continua propagando** para os dois lados, agora pelos
      botões da própria aba (e o **↩ Desfazer** reabre os dois);
    - **CONTA DIVIDIDA AUTOMÁTICA**: dividindo uma conta com **a pessoa do
@@ -909,13 +911,18 @@ dizendo aonde cada gasto mora:
 | Lado | Onde o gasto aparece |
 |---|---|
 | **Quem tem o cartão (dono)** | **👥 Terceiros** — pill **📱 compartilhado**, é lá que marca pago e exclui |
-| **A outra pessoa (parceira)** | **🧾 Lançamentos** — pill **🤝 compartilhado** |
+| **A outra pessoa (parceira)** | só nos **lançamentos dela** — os gastos do dono **não** entram lá |
 
-- O gasto dela **nasce na hora** (não espera a sincronização): lançamento
-  normal com o cartão 🤝 → gasto do vínculo → e no aparelho dela vira
-  **lançamento 🤝** no mesmo instante da próxima sincronização.
+- O gasto **dela** nasce **na hora** (não espera a sincronização): no
+  celular dela é lançamento normal com o cartão 🤝 → gasto do vínculo →
+  e ele aparece nos **seus 👥 Terceiros**.
+- **Lançamentos não se misturam (v1.22.2)**: os seus ficam em 🧾
+  Lançamentos, os dela no aparelho dela — **cada um tem os seus dados**.
+  O espelho que colocava os gastos do dono nos lançamentos dela foi
+  **retirado**, e os que já tinham sido criados são **limpos sozinhos**
+  na primeira sincronização.
 - **Você registra um terceiro no 👥 Terceiros usando o cartão 🤝** → ele
-  vira **gasto do vínculo na hora** e chega no aparelho dela.
+  vira **gasto do vínculo na hora** e fica nos **seus 👥 Terceiros**.
 - **Excluir continua propagando** para os dois lados — agora pelos
   botões da própria aba Terceiros, com **↩ Desfazer**.
 - A engrenagem mostra ainda o **🔄 Espelho: …** com o resumo do que foi

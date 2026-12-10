@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.22.1";
+  const APP_VERSION = "1.22.2";
   const BUILD_DATE = "09/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -3535,10 +3535,12 @@
       (dono
         ? "Cada gasto deste cartão aparece em <b>👥 Terceiros</b> (com o " +
           "selo 📱 compartilhado) — é lá que você marca como pago ou exclui. " +
-          "No aparelho dela ele vira <b>🧾 Lançamento</b> sozinho."
+          "Os lançamentos não se misturam: os seus ficam em " +
+          "<b>🧾 Lançamentos</b>."
         : "É só lançar normalmente com o cartão <b>🤝 compartilhado</b> que o " +
-          "gasto já vira gasto <b>aqui sozinho</b> — e aparece nos seus " +
-          "<b>🧾 Lançamentos</b> com o selo 🤝.") +
+          "gasto já vira gasto <b>aqui sozinho</b> — e os seus " +
+          "<b>🧾 Lançamentos</b> continuam só os seus (os dele ficam nos " +
+          "<b>👥 Terceiros</b> dele).") +
       "</p>" +
       '<p class="par-dica par-auto">💡 Sem botões aqui: o lançamento normal ' +
       "(＋) feito com o cartão <b>🤝 compartilhado</b> já vira gasto " +

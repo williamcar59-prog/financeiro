@@ -2290,22 +2290,28 @@
 
     /* ================ v1.22: cada gasto na sua aba ==================== */
 
-    /* PARCEIRA: o gasto do vínculo vira LANÇAMENTO em 🧾 Lançamentos,
-       com pill 🤝. Idempotente (gasto já ligado não recria); gasto que
-       mudou acompanha no espelho; gasto excluído some com o lançamento.
-       Um lançamento MEU com o mesmo valor vira o espelho (nada de contar
-       duas vezes) — em cartão PESSOAL eu já registrei à minha maneira. */
+    /* SÓ OS MEUS gastos viram LANÇAMENTO aqui (v1.22.2). Os gastos do
+       outro lado ficam nos 👥 Terceiros DELE — cada um tem os seus
+       lançamentos e eles NÃO se misturam (o usuário pediu: "apareceu
+       lançamentos meus no lançamento dela"). Um espelho antigo que
+       apontasse para gasto do outro é APAGADO nesta varredura.
+       Idempotente (gasto já ligado não recria); gasto que mudou
+       acompanha; gasto excluído some com o lançamento. */
     espelharLancamentos() {
       const p = Store.par.ativo();
       if (!p || Store.par.souDono(p)) return null;
-      const gs = lerGastos().filter((g) => g && !g.removido_em && g.par_id === p.id);
+      const meu = uidAtual();
+      if (!meu) return null;
+      const gs = lerGastos().filter(
+        (g) => g && !g.removido_em && g.par_id === p.id && g.autor === meu
+      );
       const vivos = {};
       gs.forEach((g) => (vivos[g.id] = true));
       let criados = 0,
         atualizados = 0,
         apagados = 0,
         ligados = 0;
-      /* gasto excluído / saiu do vínculo → o lançamento espelho some */
+      /* gasto excluído / não é meu → o lançamento espelho some */
       Store.data.transactions.slice().forEach(function (t) {
         if (!t || !t.parEspelho || !t.gastoId || vivos[t.gastoId]) return;
         Store.removeTx(t.id);
