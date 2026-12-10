@@ -240,16 +240,32 @@
     });
   }
   /* guarda uma cópia do que está aqui antes de trocar pelos dados da nuvem
-     (v1.11.1: dá para desfazer um download da nuvem ou um import errado) */
+     (v1.11.1: dá para desfazer um download da nuvem ou um import errado).
+     v1.24.1: guarda ATÉ3 cópias DATADAS — uma baixada posterior não
+     destrói a cópia boa (com rotação de1, a cópia com os dados perdidos
+     era sobrescrita na baixada seguinte). */
   function guardarCopiaLocal() {
     try {
-      localStorage.setItem(
-        dataKey + "::copia",
-        JSON.stringify({ em: new Date().toISOString(), dados: db })
-      );
+      const nova = { em: new Date().toISOString(), dados: db };
+      const lista = [nova].concat(lerCopias()).slice(0, 3);
+      localStorage.setItem(dataKey + "::copias", JSON.stringify(lista));
+      /* formato antigo (uma só) continua gravado — quem já tem cópia
+         antiga não perde ela: ela vira a segunda da lista */
+      localStorage.setItem(dataKey + "::copia", JSON.stringify(nova));
       return true;
     } catch (e) {
       return false;
+    }
+  }
+  function lerCopias() {
+    try {
+      const l = JSON.parse(localStorage.getItem(dataKey + "::copias") || "null");
+      if (Array.isArray(l) && l.length) return l;
+      /* cópia no formato antigo (uma só) → vira a lista */
+      const unica = lerCopiaLocal();
+      return unica ? [unica] : [];
+    } catch (e) {
+      return [];
     }
   }
   function lerCopiaLocal() {
@@ -288,13 +304,28 @@
       return "empty";
     /* v1.11.1 — TEM alteração local pendente E a nuvem está mais nova?
        Então outro aparelho enviou depois. Antes isso apagava em silêncio o
-       que você fez aqui; agora o app pergunta o que fica. */
-    if (!forcar && pendCount > 0) {
+       que você fez aqui; agora o app pergunta o que fica.
+       v1.24.1 — e se a nuvem tem MENOS lançamentos que este aparelho?
+       Pode ser outro aparelho com uma cópia mais velha (foi assim que
+       entradas de novembro/dezembro sumiram): pergunta em vez de baixar
+       em silêncio. */
+    const menosNuvem =
+      !forcar &&
+      db &&
+      Array.isArray(db.transactions) &&
+      Array.isArray(remoto.data.transactions) &&
+      remoto.data.transactions.length < db.transactions.length;
+    if (!forcar && (pendCount > 0 || menosNuvem)) {
       syncState = "conflict";
       avisarSync();
       if (conflictHook) {
         try {
-          conflictHook();
+          conflictHook({
+            pendentes: pendCount,
+            menos: menosNuvem,
+            nuvem: remoto.data.transactions.length,
+            local: db.transactions.length
+          });
         } catch (e) {}
       }
       return "conflict";
@@ -3095,9 +3126,67 @@
     copia() {
       return lerCopiaLocal();
     },
+    /* v1.24.1 — as cópias com resumo de cada uma (data + contagem) */
+    copias() {
+      return lerCopias().map(function (c) {
+        const d = (c && c.dados) || {};
+        const tx = Array.isArray(d.transactions) ? d.transactions : [];
+        return {
+          em: c.em,
+          tx: tx.length,
+          entradas: tx.filter((t) => t && t.type === "in").length,
+          cards: Array.isArray(d.cards) ? d.cards.length : 0,
+          third: Array.isArray(d.third) ? d.third.length : 0
+        };
+      });
+    },
+    /* v1.24.1 — COMPARA a cópia com o que está no aparelho AGORA e devolve
+       o que a cópia tem e os dados atuais NÃO têm (comparação por id) */
+    conferirCopia(em) {
+      const lista = lerCopias();
+      const c = (em && lista.find((x) => x && x.em === em)) || lista[0];
+      if (!c || !c.dados) return null;
+      const d = c.dados;
+      const tem = function (arr, id) {
+        return (arr || []).some((x) => x && x.id === id);
+      };
+      const falta = { tx: [], third: [], cards: [] };
+      (Array.isArray(d.transactions) ? d.transactions : []).forEach(function (t) {
+        if (t && t.id && !tem(db.transactions, t.id)) falta.tx.push(t);
+      });
+      (Array.isArray(d.third) ? d.third : []).forEach(function (t) {
+        if (t && t.id && !tem(db.third, t.id)) falta.third.push(t);
+      });
+      (Array.isArray(d.cards) ? d.cards : []).forEach(function (c2) {
+        if (c2 && c2.id && !tem(db.cards, c2.id)) falta.cards.push(c2);
+      });
+      return { em: c.em, falta: falta };
+    },
+    /* v1.24.1 — traz de volta SÓ o que falta (nunca apaga o que já está
+       aqui): adiciona por id os ausentes, persiste e reenvia p/ a nuvem */
+    recuperarFaltantes(em) {
+      const r = Store.auth.conferirCopia(em);
+      if (!r) return null;
+      let n = 0;
+      (r.falta.tx || []).forEach((t) => {
+        db.transactions.push(t);
+        n++;
+      });
+      (r.falta.third || []).forEach((t) => {
+        db.third.push(t);
+        n++;
+      });
+      (r.falta.cards || []).forEach((c) => {
+        db.cards.push(c);
+        n++;
+      });
+      if (n) persist();
+      return { em: r.em, recuperados: n, falta: r.falta };
+    },
     /* volta para a cópia guardada e a reenvia para a nuvem */
-    restaurarCopia() {
-      const c = lerCopiaLocal();
+    restaurarCopia(em) {
+      const lista = lerCopias();
+      const c = (em && lista.find((x) => x && x.em === em)) || lista[0];
       if (!c || !c.dados) return false;
       db = c.dados;
       syncState = "idle";

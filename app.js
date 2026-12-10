@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.24.0";
+  const APP_VERSION = "1.24.1";
   const BUILD_DATE = "10/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -3342,7 +3342,40 @@
       "</div>" +
       '<div class="bk-dica">Exportar gera um arquivo <b>.json</b> com tudo — envie para o Google Drive, ' +
       "WhatsApp ou Arquivos do celular. Para trocar de aparelho, é só Importar lá.</div>" +
-      "</div>"
+      "</div>" +
+      /* v1.24.1 — cópias automáticas: comparar com o que está aqui agora */
+      '<div class="sec-title">🕐 Cópias de segurança</div>' +
+      '<div class="card pad0">' +
+      (function () {
+        const copias = Store.auth.copias();
+        if (!copias.length)
+          return (
+            '<div class="acc-row"><span class="ai">Nenhuma cópia guardada ainda — ' +
+            "o app cria uma antes de baixar da nuvem.</span></div>"
+          );
+        return copias
+          .map(function (c) {
+            const quando = new Date(c.em).toLocaleString("pt-BR");
+            return (
+              '<div class="acc-row">' +
+              '<span class="ai">🕐 ' +
+              esc(quando) +
+              "<br><small>" +
+              c.tx +
+              " lançamento(s) · " +
+              c.entradas +
+              " entrada(s)</small></span>" +
+              '<button class="btn ghost small" data-act="conferir-copia" data-em="' +
+              esc(c.em) +
+              '">🔍 Conferir</button>' +
+              "</div>"
+            );
+          })
+          .join("");
+      })() +
+      "</div>" +
+      '<div class="bk-dica">Cada cópia é guardada <b>antes de o app baixar da nuvem</b>. ' +
+      "Toque em <b>🔍 Conferir</b> para ver se tem algo que sumiu — e recuperar <b>só o que falta</b>.</div>"
     );
   }
 
@@ -4596,6 +4629,74 @@
           }
         })
         .catch(() => toast("Não deu para baixar — tente de novo"));
+    },
+    /* v1.24.1 — compara cada cópia com o que está no aparelho AGORA */
+    "conferir-copia"(el) {
+      const r = Store.auth.conferirCopia(el && el.dataset.em);
+      if (!r) return toast("Nenhuma cópia encontrada");
+      const quando = new Date(r.em).toLocaleString("pt-BR");
+      const f = r.falta;
+      const nTx = (f.tx || []).length;
+      const nTd = (f.third || []).length;
+      const nCards = (f.cards || []).length;
+      const total = nTx + nTd + nCards;
+      const linhas = (f.tx || [])
+        .slice(0, 8)
+        .map(function (t) {
+          return (
+            (t.type === "in" ? "↑ " : "↓ ") +
+            fmt(t.amount) +
+            " · " +
+            esc(t.note || catName(t.catId) || "sem nome") +
+            " · " +
+            esc(ddmmaa(t.date))
+          );
+        })
+        .join("<br>");
+      openSheet(
+        "<h2>🔍 Conferir cópia</h2>" +
+        '<p class="hint">Comparando a cópia de <b>' +
+        esc(quando) +
+        "</b> com o que está no aparelho <b>agora</b>.</p>" +
+        '<div class="card">' +
+        (total === 0
+          ? '<div class="bk-resumo">✅ Nada faltando — a cópia não tem nada que os dados atuais não tenham.</div>'
+          : '<div class="bk-resumo">⚠️ Faltam <b>' +
+            total +
+            "</b> item(ns) que só a cópia tem:</div>" +
+            (nTx
+              ? '<div class="bk-dica">' +
+                nTx +
+                " lançamento(s):<br>" +
+                linhas +
+                (nTx > 8 ? "<br>…" : "") +
+                "</div>"
+              : "") +
+            (nTd ? '<div class="bk-dica">' + nTd + " gasto(s) de terceiro</div>" : "") +
+            (nCards ? '<div class="bk-dica">' + nCards + " cartão(ões)</div>" : "")) +
+        "</div>" +
+        '<div class="form-actions">' +
+        (total
+          ? '<button class="btn" data-act="recuperar-faltantes" data-em="' +
+            esc(r.em) +
+            '">➕ Recuperar só o que falta</button>'
+          : "") +
+        '<button class="btn ghost" data-act="close-modal">Fechar</button></div>'
+      );
+    },
+    /* v1.24.1 — adiciona só os ausentes (nunca apaga o que já está aqui) */
+    "recuperar-faltantes"(el) {
+      let r = null;
+      try {
+        r = Store.auth.recuperarFaltantes(el && el.dataset.em);
+      } catch (e) {}
+      closeSheet();
+      render();
+      toast(
+        r && r.recuperados
+          ? r.recuperados + " item(ns) recuperado(s) ✓ já foi para a nuvem"
+          : "Nada para recuperar — tudo já está aqui"
+      );
     },
     /* v1.11.1 — o .json do mês que fechou (mesmo arquivo de Ajustes) */
     "backup-mes"(el) {
@@ -6180,18 +6281,35 @@
 
   /* v1.11.1 — outro aparelho mandou coisa nova enquanto este tinha
      alterações pendentes: em vez de apagar em silêncio, pergunta */
-  Store.auth.onConflict(() => {
+  Store.auth.onConflict((info) => {
     try {
       if (document.getElementById("lock")) return;   /* travado: espera */
       if ($("#modal-root").innerHTML) return;        /* sheet aberto: espera */
       const n = Store.auth.pendentes();
+      /* v1.24.1: dois motivos possíveis — alterações pendentes OU a nuvem
+         ter MENOS lançamentos (outro aparelho enviou cópia mais antiga) */
+      const menos = info && info.menos;
+      const motivo = menos
+        ? "A <b>nuvem tem " +
+          info.nuvem +
+          " lançamentos</b> e este aparelho tem <b>" +
+          info.local +
+          "</b> — parece que <b>outro aparelho enviou uma cópia mais antiga</b>." +
+          (n
+            ? " Aqui também há <b>" + n + " alteração(ões) não enviada(s)</b>."
+            : "")
+        : "Este aparelho tem <b>" +
+          n +
+          " " +
+          (n > 1 ? "alterações" : "alteração") +
+          "</b> que ainda não tinha enviado, e a nuvem mudou depois — " +
+          "provavelmente outro aparelho ou computador.";
       openSheet(
         '<h2>🔄 Duas versões dos dados</h2>' +
           '<p style="color:var(--ink-2);font-size:14.5px;line-height:1.5;margin:0 0 16px">' +
-          "Este aparelho tem <b>" + n + " " +
-          (n > 1 ? "alterações" : "alteração") +
-          "</b> que ainda não tinha enviado, e a nuvem mudou depois — " +
-          "provavelmente outro aparelho ou computador. <b>O que fica?</b></p>" +
+          motivo +
+          " <b>O que fica?</b> (se escolher baixar, o que está aqui fica guardado — dá para recuperar em " +
+          "⚙️ Ajustes → 🕐 Cópias de segurança → 🔍 Conferir)</p>" +
           '<div class="form-actions">' +
           '<button class="btn" data-act="conflito-enviar">' +
           "📤 Manter o que está aqui e enviar</button></div>" +

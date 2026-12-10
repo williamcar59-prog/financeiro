@@ -125,6 +125,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem). **v1.22.0 põe cada gasto na sua aba** (engrenagem ⚙️ só status) **e a CONTA DIVIDIDA com a pessoa vinculada sincroniza sozinha**; **v1.22.2 garante que os lançamentos NÃO se misturam** (os seus só nos seus, os dela só nos dela) |
 | 🛵 iFood | **A sexta aba da barra**: os pedidos de comida de vocês dois num lugar só. **Total do mês, metade de cada e o saldo** ("falta R$ X para a Bete"). **＋ Novo pedido** com valor, data e **cartão** → vira lançamento normal com a categoria **🛵 iFood** (já conta em Relatórios, caixa e fatura). **Sincroniza nos dois lados** (criar/editar/excluir com ↩ Desfazer) — **v1.23.0** |
 | 🛡️ Reserva + 📊 Compatibilidade | **Marque 🛡️ as contas de emergência** (cofrinho, poupança) em Ajustes → 💰 Contas: elas ficam **fora do Disponível** da Home (que mostra *"🛡️ Reserva R$ X · total R$ Y"*), e transferir para elas **tira do disponível**. Embaixo do Caixa, o cartão **📊 Compatibilidade** diz se **dá para viver com o que entra**: ✅ sobrou / ⚠️ gastou a mais, com o mês e a **média de 3 meses** — **v1.24.0** |
+| 🔍 Cópias de segurança | **Comparar e recuperar**: ⚙️ Ajustes lista as **cópias automáticas** (até 3, datadas) e o **🔍 Conferir** mostra **o que só a cópia tem** — o **➕ Recuperar só o que falta** devolve os itens ausentes **sem apagar nada** do que já está lá. Aviso de conflito agora detecta quando **a nuvem tem menos lançamentos** que o aparelho — **v1.24.1** |
 | 📊 Relatórios | Gráfico de 6 meses, ranking de categorias, médias, **filtro por categoria (com detalhe mês a mês)** e **⚖️ comparação de dois meses lado a lado** |
 | 🎯 Orçamento | **Limite por categoria no mês** (ex.: R$ 800 no mercado) com barra de progresso e **aviso quando chega perto ou estoura** |
 | 🔁 Contas fixas | Aluguel, luz, internet, assinaturas **e também entradas** (salário, rendimento): cadastro uma vez e o app **lança sozinho todo mês**, no dia marcado + lembrete de vencimento de fatura |
@@ -980,6 +981,27 @@ Logo abaixo do Caixa aparece o veredicto:
 - Verde quando **entrou mais do que saiu**, vermelho quando não;
 - Mostra o **mês atual** e a **média dos últimos 3 meses**;
 - Só aparece se houver lançamento no mês (sem dado, sem veredicto).
+
+### 🔍 Cópias de segurança: comparar e recuperar (v1.24.1)
+
+O app guarda uma cópia dos seus dados **antes de baixar da nuvem** — e
+agora dá para **conferir** e **recuperar o que falta**:
+
+- **⚙️ Ajustes → 🕐 Cópias de segurança**: lista as cópias (até **3**,
+  datadas) com o nº de **lançamentos** e **entradas** de cada uma;
+- **🔍 Conferir**: compara a cópia com o que está no aparelho **agora**
+  e lista **o que só a cópia tem** (data, valor, descrição);
+- **➕ Recuperar só o que falta**: traz de volta apenas os itens
+  ausentes — **nunca apaga** o que já está lá — e já envia para a nuvem;
+- **Rotação de cópias**: uma baixada posterior **não destrói** a cópia
+  anterior (antes ela era sobrescrita a cada download);
+- **Aviso de conflito melhorado**: se a nuvem tiver **menos lançamentos**
+  que o aparelho (cópia mais antiga de outro aparelho), o app **pergunta
+  em vez de baixar em silêncio** — e diz onde recuperar depois.
+
+> 🔎 Para conferir: ⚙️ Ajustes → role até **🕐 Cópias de segurança** →
+> **🔍 Conferir** numa cópia antiga. Se faltar algo, toque em
+> **➕ Recuperar só o que falta** — ele devolve sem mexer no resto.
 
 ### 🛒 Cada gasto na sua aba + conta dividida automática (v1.22.0 → v1.22.1)
 
