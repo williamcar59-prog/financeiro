@@ -289,3 +289,16 @@ alter table public.pedidos_par
   add column if not exists dividido_com text;
 
 -- pronto: dividido com rotulo, sem digitar nada.
+
+-- =====================================================================
+-- v1.29.0 — PAGAMENTO PARCIAL (divisoes_par.recebido)
+-- (rodar UMA vez; seguro rodar de novo — é idempotente)
+-- =====================================================================
+-- um terceiro que não paga o valor total: o "quanto já entrou" viaja
+-- junto com a dívida para os dois aparelhos verem o mesmo "falta R$ X".
+-- fica só o TOTAL por aqui; o histórico de cada pagamento fica no
+-- aparelho que registrou.
+alter table public.divisoes_par
+  add column if not exists recebido int not null default 0;  -- centavos já pagos
+
+-- pronto: parcial sincroniza, e a dívida só fecha quando o total entra.

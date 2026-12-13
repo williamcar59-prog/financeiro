@@ -1358,3 +1358,64 @@ body.nao-logado #app { display: none; }
 .card-filter select { font-weight: 600; }
 .filtros-row { display: flex; gap: 8px; }
 .filtros-row > * { flex: 1; min-width: 0; margin: 2px 0 12px; }
+
+/* ===== v1.29.0 — pagamento parcial (👥 Terceiros / 💸 Devo) ===== */
+.pill.pago-pill {
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--in);
+  font-weight: 700;
+}
+.pag-box {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 4px 0 12px;
+}
+.pag-t {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  letter-spacing: 0.02em;
+  margin-bottom: 8px;
+}
+.pag-l {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-2);
+  padding: 3px 0;
+}
+.pag-l b { color: var(--ink); }
+.pag-l b.neg { color: var(--out); }
+.pag-list {
+  border-top: 1px dashed var(--line);
+  margin-top: 8px;
+  padding-top: 6px;
+}
+.pag-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  padding: 4px 0;
+}
+.pag-item span { flex: 1; }
+.pag-item b { color: var(--ink); }
+.pag-x {
+  border: 0;
+  background: none;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 2px 4px;
+  opacity: 0.6;
+}
+.pag-x:active { opacity: 1; }
+.pag-dica {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  margin: 6px 0 10px;
+}
+.pag-box .btn { width: 100%; }

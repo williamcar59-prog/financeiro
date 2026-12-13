@@ -448,6 +448,11 @@
       /* data da compra (v1.14.0) — mesma regra dos lançamentos */
       if (typeof t.boughtAt !== "string" || !t.boughtAt) t.boughtAt = null;
       if (!t.createdAt) t.createdAt = t.date ? t.date + "T12:00:00.000Z" : new Date().toISOString();
+      /* v1.29.0 — pagamento parcial: quanto já pagou + histórico de
+         pagamentos (centavos). Registro antigo nasce 0 / []. */
+      if (typeof t.recebido !== "number" || !(t.recebido >= 0)) t.recebido = 0;
+      if (t.recebido > Number(t.amount) || 0) t.recebido = Number(t.amount) || 0;
+      if (!Array.isArray(t.pagamentos)) t.pagamentos = [];
     });
     /* v1.10: categorias criadas depois não aparecem em base antiga — anexa
        só as que faltam (a ordem do DEFAULT_CATS é preservada) */
@@ -509,6 +514,19 @@
     const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const dia = Math.min(Math.max(1, Number(n) || 1), ultimo);
     return new Date(Date.UTC(y, m - 1, dia)).toISOString().slice(0, 10);
+  }
+
+  /* data de HOJE em fuso local (o toISOString() é UTC e virava o dia
+     à noite — mesma armadilha de sempre) */
+  function dataLocal() {
+    const d = new Date();
+    return (
+      d.getFullYear() +
+      "-" +
+      String(d.getMonth() + 1).padStart(2, "0") +
+      "-" +
+      String(d.getDate()).padStart(2, "0")
+    );
   }
 
   /* v1.28.1 — as faturas vencidas ANTES de ativar a regra "✅ Pago a
@@ -950,6 +968,9 @@
           note: "",
           status: "open",
           paidAt: null,
+          /* v1.29.0 — pagamento parcial */
+          recebido: 0,
+          pagamentos: [],
           /* data da compra (v1.14.0) — mesma regra dos lançamentos */
           boughtAt: null,
           createdAt: Date.now()
@@ -966,6 +987,59 @@
       Object.assign(t, patch);
       persist();
       return t;
+    },
+    /* ---------- v1.29.0 — PAGAMENTO PARCIAL --------------------------
+       A dívida continua ABERTA até o total entrar. `recebido` é o que já
+       pagou (centavos) e `pagamentos` é o histórico. Quem marcou ✓ na
+       mão continua "pago" mesmo sem registro — o STATUS manda; e o
+       `recebido` só fecha a conta sozinho quando bate com o valor. */
+    thirdFalta(t) {
+      if (!t) return 0;
+      if (t.status === "paid") return 0;
+      const valor = Math.round(Number(t.amount) || 0);
+      const rec = Math.round(Number(t.recebido) || 0);
+      return Math.max(0, valor - rec);
+    },
+    thirdPago(t) {
+      if (!t) return 0;
+      const valor = Math.round(Number(t.amount) || 0);
+      if (t.status === "paid") return valor;
+      return Math.min(Math.max(0, Math.round(Number(t.recebido) || 0)), valor);
+    },
+    /* registra um pagamento parcial (centavos) — fecha sozinho no total */
+    registrarPagamento(id, valor, data) {
+      const t = Store.thirdItem(id);
+      if (!t) return null;
+      const v = Math.round(Number(valor) || 0);
+      if (v <= 0) return null;
+      const total = Math.round(Number(t.amount) || 0);
+      const antes = Math.round(Number(t.recebido) || 0);
+      const rec = Math.min(antes + v, total); /* não passa do devido */
+      const pag = Array.isArray(t.pagamentos) ? t.pagamentos.slice() : [];
+      pag.push({ data: data || dataLocal(), valor: rec - antes });
+      const patch = { recebido: rec, pagamentos: pag };
+      if (total > 0 && rec >= total) {
+        patch.status = "paid";
+        patch.paidAt = data || dataLocal();
+      }
+      Store.updateThird(id, patch);
+      return Store.thirdItem(id);
+    },
+    /* desfazer um pagamento do histórico (volta para "aberto" se faltar) */
+    removerPagamento(id, idx) {
+      const t = Store.thirdItem(id);
+      if (!t || !Array.isArray(t.pagamentos) || !t.pagamentos[idx]) return null;
+      const pag = t.pagamentos.slice();
+      const rem = pag.splice(idx, 1)[0];
+      const antes = Math.round(Number(t.recebido) || 0);
+      const rec = Math.max(0, antes - (Math.round(Number(rem.valor) || 0)));
+      const patch = { recebido: rec, pagamentos: pag };
+      if (rec < Math.round(Number(t.amount) || 0) && t.status === "paid") {
+        patch.status = "open";
+        patch.paidAt = null;
+      }
+      Store.updateThird(id, patch);
+      return rem;
     },
     removeThird(id) {
       Store.data.third = Store.data.third.filter((t) => t.id !== id);
@@ -1188,17 +1262,25 @@
       };
     },
     /* o que os outros me devem (v1.16.0: registos "💸 devo" — o que EU devo
-       a alguém — ficam DE FORA, senão a dívida alheia virava dinheiro meu) */
+       a alguém — ficam DE FORA, senão a dívida alheia virava dinheiro meu).
+       v1.29.0: soma o que FALTA (valor − já pagou) */
     thirdOpenSum() {
       return Store.data.third
-        .filter((t) => t.status === "open" && t.dir !== "devo")
-        .reduce((s, t) => s + t.amount, 0);
+        .filter((t) => t && t.status === "open" && t.dir !== "devo")
+        .reduce((s, t) => s + Store.thirdFalta(t), 0);
     },
     /* o que EU devo (contas divididas recebidas) — aberto, todos os meses */
     devoOpenSum() {
       return Store.data.third
-        .filter((t) => t.status === "open" && t.dir === "devo")
-        .reduce((s, t) => s + t.amount, 0);
+        .filter((t) => t && t.status === "open" && t.dir === "devo")
+        .reduce((s, t) => s + Store.thirdFalta(t), 0);
+    },
+    /* v1.29.0 — quanto JÁ entrou (pago cheio + parciais), por direção:
+       `devo` = o que eu paguei · sem = o que devolveram para mim */
+    thirdPagoSum(devo) {
+      return Store.data.third
+        .filter((t) => t && (t.dir === "devo" ? !!devo : !devo))
+        .reduce((s, t) => s + Store.thirdPago(t), 0);
     },
 
     /* ---------- CAIXA: saldo acumulado mês a mês ---------- */
@@ -1645,6 +1727,37 @@
       return Store.par.cartoes(p).some((c) => c && c.id === id);
     const c = Store.card(id);
     return !!(c && c.par);
+  }
+
+  /* ---------- v1.29.0 — pagamento parcial na sincronia ----------------
+     A nuvem manda, EXCETO para baixar um pagamento que eu registrei e
+     ainda não consegui enviar: o histórico local (`pagamentos`) protege
+     o total até o PATCH sair. */
+  function aplicaRecebido(t, r) {
+    const patch = {};
+    const remoto = Math.max(0, Math.round(Number(r && r.recebido) || 0));
+    const local = Math.round(Number(t.recebido) || 0);
+    if (remoto === local) return patch;
+    const meuHist = (Array.isArray(t.pagamentos) ? t.pagamentos : []).reduce(
+      (s, x) => s + Math.round(Number(x && x.valor) || 0),
+      0
+    );
+    if (remoto < local && meuHist > 0) return patch; /* protege o meu */
+    patch.recebido = remoto;
+    return patch;
+  }
+  /* fecha a conta? (status do servidor OU total batendo, com o patch
+     aplicado por cima do registro local) */
+  function pagoPeloRemoto(t, r, patch) {
+    if (r && r.status === "paid") return true;
+    const p = patch || {};
+    const valor = Math.round(
+      Number(p.amount !== undefined ? p.amount : t.amount) || 0
+    );
+    const rec = Math.round(
+      Number(p.recebido !== undefined ? p.recebido : t.recebido) || 0
+    );
+    return valor > 0 && rec >= valor;
   }
 
   Store.par = {
@@ -2663,7 +2776,8 @@
       if (!p || !t || !t.split) return null;
       if (t.divManual) return null; /* veio do link/QR: fica local */
       const nome = nomeParLocal(p);
-      if (!nome || !batePessoa(t.person, nome)) return null;
+      /* linha já existe (divId)? Manda mesmo se o nome foi renomeado */
+      if (!t.divId && (!nome || !batePessoa(t.person, nome))) return null;
       const valor = Math.round(Number(t.amount) || 0);
       if (valor <= 0) return null;
       const body = {
@@ -2673,7 +2787,9 @@
         nota: String(t.note || "").slice(0, 120) || null,
         destinatario: String(t.person || "").slice(0, 60),
         status: t.status === "paid" ? "paid" : "open",
-        pago_em: t.status === "paid" ? t.paidAt || t.date : null
+        pago_em: t.status === "paid" ? t.paidAt || t.date : null,
+        /* v1.29.0 — pagamento parcial (centavos) */
+        recebido: Math.round(Number(t.recebido) || 0)
       };
       if (t.divId) {
         await supa("/rest/v1/divisoes_par?id=eq." + encodeURIComponent(t.divId), {
@@ -2742,31 +2858,33 @@
           return;
         }
         if (r.autor === meu) {
-          /* minha criação: puxa só o status (o outro lado marcou pago) */
+          /* minha criação: o outro lado pode ter pago — total ou parcial */
           if (t) {
-            const pago = r.status === "paid";
+            const patch = aplicaRecebido(t, r);
+            const pago = pagoPeloRemoto(t, r, patch);
             const st = pago ? "paid" : "open";
             if (t.status !== st) {
-              Store.updateThird(t.id, {
-                status: st,
-                paidAt: pago ? r.pago_em || r.data : null
-              });
+              patch.status = st;
+              patch.paidAt = pago ? r.pago_em || r.data || dataLocal() : null;
+            }
+            if (Object.keys(patch).length) {
+              Store.updateThird(t.id, patch);
               atualizados++;
             }
           }
           return;
         }
         if (t) {
-          const patch = {};
+          const patch = aplicaRecebido(t, r);
           if (Number(t.amount) !== Number(r.valor))
             patch.amount = Math.round(Number(r.valor) || 0);
           if (t.date !== r.data) patch.date = r.data;
           if (String(t.note || "") !== String(r.nota || "")) patch.note = r.nota || "";
-          const pago = r.status === "paid";
+          const pago = pagoPeloRemoto(t, r, patch);
           const st = pago ? "paid" : "open";
           if (t.status !== st) {
             patch.status = st;
-            patch.paidAt = pago ? r.pago_em || r.data : null;
+            patch.paidAt = pago ? r.pago_em || r.data || dataLocal() : null;
           }
           if (Object.keys(patch).length) {
             Store.updateThird(t.id, patch);
@@ -2802,16 +2920,26 @@
           parDiv: true,
           divId: r.id
         });
+        /* v1.29.0 — o que já foi pago até aqui vem junto (sem histórico:
+           `pagamentos` é só o que foi registrado NESTE aparelho) */
+        const valorDiv = Math.round(Number(r.valor) || 0);
+        const recDiv = Math.min(
+          Math.max(0, Math.round(Number(r.recebido) || 0)),
+          valorDiv
+        );
+        const pagoDiv = r.status === "paid" || (valorDiv > 0 && recDiv >= valorDiv);
         Store.addThird({
           person: String(nomeAutor || "Compartilhado"),
-          amount: Math.round(Number(r.valor) || 0),
+          amount: valorDiv,
           date: r.data,
           note: r.nota || "",
           dir: "devo",
           splitOf: tx.id,
           split: true,
-          status: r.status === "paid" ? "paid" : "open",
-          paidAt: r.status === "paid" ? r.pago_em || r.data : null,
+          recebido: recDiv,
+          pagamentos: [],
+          status: pagoDiv ? "paid" : "open",
+          paidAt: pagoDiv ? r.pago_em || r.data : null,
           divId: r.id
         });
         criados++;

@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.28.1";
+  const APP_VERSION = "1.29.0";
   const BUILD_DATE = "13/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -252,6 +252,7 @@
     const f = $(
       "#modal-root [data-form='tx'] input[name='amount'], " +
         "#modal-root [data-form='third'] input[name='amount'], " +
+        "#modal-root [data-form='pagamento'] input[name='valor'], " +
         "#modal-root [data-form='card'] input[name='name']"
     );
     if (f) setTimeout(() => f.focus(), 60);
@@ -1975,15 +1976,17 @@
     if (state.thirdCard) all = all.filter((t) => cardOk(t.cardId, state.thirdCard));
     const open = all.filter((t) => t.status === "open");
     const paid = all.filter((t) => t.status === "paid");
-    const sumOpen = open.reduce((s, t) => s + t.amount, 0);
-    const sumPaid = paid.reduce((s, t) => s + t.amount, 0);
+    /* v1.29.0 — "A receber" é o que FALTA · "Devolvido" é o que JÁ ENTROU
+       (pago cheio + parciais) */
+    const sumOpen = open.reduce((s, t) => s + Store.thirdFalta(t), 0);
+    const sumPaid = all.reduce((s, t) => s + Store.thirdPago(t), 0);
     /* o que falta receber contando TODOS os meses (linha extra no cartão) */
     const sumOpenGeral = (state.thirdCard
       ? semDevo.filter((t) => cardOk(t.cardId, state.thirdCard))
       : semDevo
     )
       .filter((t) => t.status === "open")
-      .reduce((s, t) => s + t.amount, 0);
+      .reduce((s, t) => s + Store.thirdFalta(t), 0);
     /* o que EU devo neste mês — aviso no topo (v1.16.0) */
     const devoMes = todos.filter(
       (t) => t.dir === "devo" && t.status === "open" && t.date.slice(0, 7) === state.month
@@ -2083,7 +2086,7 @@
       /* v1.16.0 — aviso do que EU devo neste mês (contas divididas recebidas) */
       (function () {
         if (!devoMes.length) return "";
-        const somaDevo = devoMes.reduce((s, x) => s + x.amount, 0);
+        const somaDevo = devoMes.reduce((s, x) => s + Store.thirdFalta(x), 0);
         const quem = {};
         devoMes.forEach((x) => (quem[x.person || "alguém"] = 1));
         return (
@@ -2118,9 +2121,9 @@
       (t) => t.dir === "devo" && t.date.slice(0, 7) === state.month
     );
     const abertos = itens.filter((t) => t.status === "open");
-    const pagos = itens.filter((t) => t.status === "paid");
-    const soma = abertos.reduce((s, t) => s + t.amount, 0);
-    const somaPago = pagos.reduce((s, t) => s + t.amount, 0);
+    /* v1.29.0 — "Devo" é o que FALTA pagar · "Já paguei" é o que saiu */
+    const soma = abertos.reduce((s, t) => s + Store.thirdFalta(t), 0);
+    const somaPago = itens.reduce((s, t) => s + Store.thirdPago(t), 0);
 
     const corpo = itens.length
       ? '<div class="rows">' + itens.map(rowThird).join("") + "</div>"
@@ -2158,8 +2161,9 @@
     const soma = todos.reduce((s, t) => s + t.amount, 0);
     const open = todos.filter((t) => t.status === "open");
     const paid = todos.filter((t) => t.status === "paid");
-    const sumOpen = open.reduce((s, t) => s + t.amount, 0);
-    const sumPaid = paid.reduce((s, t) => s + t.amount, 0);
+    /* v1.29.0 — falta × já recebido (parciais entram nos dois) */
+    const sumOpen = open.reduce((s, t) => s + Store.thirdFalta(t), 0);
+    const sumPaid = todos.reduce((s, t) => s + Store.thirdPago(t), 0);
 
     const body = pessoas.length
       ? '<div class="rows">' +
@@ -2213,8 +2217,9 @@
     const open = meus.filter((t) => t.status === "open");
     const paid = meus.filter((t) => t.status === "paid");
     const soma = meus.reduce((s, t) => s + t.amount, 0);
-    const sumOpen = open.reduce((s, t) => s + t.amount, 0);
-    const sumPaid = paid.reduce((s, t) => s + t.amount, 0);
+    /* v1.29.0 — falta × já recebido (parciais entram nos dois) */
+    const sumOpen = open.reduce((s, t) => s + Store.thirdFalta(t), 0);
+    const sumPaid = meus.reduce((s, t) => s + Store.thirdPago(t), 0);
 
     let list = meus;
     if (state.thirdFilter === "open") list = open;
@@ -2280,6 +2285,17 @@
         ddmmaa(Store.dataCompra(t)) + "</span>");
     /* v1.16.0: é o que EU devo (conta dividida recebida) — outro rótulo */
     const devo = t.dir === "devo";
+    /* v1.29.0 — pagou parcial: o valor da direita vira o que FALTA e a
+       linha mostra quanto já entrou */
+    const falta = Store.thirdFalta(t);
+    if (!isPaid && Math.round(Number(t.recebido) || 0) > 0)
+      sub.push(
+        '<span class="pill pago-pill">pago ' +
+          fmt(t.recebido) +
+          " de " +
+          fmt(t.amount) +
+          "</span>"
+      );
     sub.push(
       '<span class="' + (isPaid ? "status-paid" : "status-open") + '">' +
         (isPaid ? (devo ? "✓ pago" : "✓ devolvido") : devo ? "💸 eu devo" : "a devolver") +
@@ -2298,7 +2314,8 @@
       '<div class="t">' + esc(t.person || "Sem nome") + "</div>" +
       '<div class="s">' + sub.join("") + "</div></div>" +
       '<div style="text-align:right">' +
-      '<div class="row-val ' + (isPaid ? "" : "out") + '" style="' + (isPaid ? "color:var(--ink-3)" : "") + '">' + fmt(t.amount) + "</div>" +
+      '<div class="row-val ' + (isPaid ? "" : "out") + '" style="' + (isPaid ? "color:var(--ink-3)" : "") + '">' +
+      fmt(isPaid ? t.amount : falta) + "</div>" +
       "</div>" +
       '<button class="check ' + (isPaid ? "done" : "") + '" data-act="toggle-third" data-id="' + t.id +
       '" aria-label="' + (devo ? "Marcar como pago" : "Marcar como devolvido") + '">' +
@@ -3569,10 +3586,83 @@
           '<option value="paid"' + (t.status === "paid" ? " selected" : "") + ">Já devolvido</option>" +
           "</select></div>"
         : "") +
+      /* v1.29.0 — pagamento parcial: quanto já entrou, quanto falta e o
+         histórico (quem paga menos que o total fica "aberto" até fechar) */
+      (t
+        ? (function () {
+            const falta = Store.thirdFalta(t);
+            const pag = Array.isArray(t.pagamentos) ? t.pagamentos : [];
+            return (
+              '<div class="pag-box">' +
+              '<div class="pag-t">💰 Pagamento parcial</div>' +
+              '<div class="pag-l"><span>Já pago</span><b>' + fmt(Store.thirdPago(t)) + "</b></div>" +
+              '<div class="pag-l"><span>' +
+              (t.dir === "devo" ? "Falta pagar" : "Falta receber") +
+              '</span><b class="' + (falta ? "neg" : "") + '">' + fmt(falta) + "</b></div>" +
+              (pag.length
+                ? '<div class="pag-list">' +
+                  pag
+                    .map(function (p, i) {
+                      return (
+                        '<div class="pag-item"><span>' +
+                        esc(fullDate(p.data)) +
+                        "</span><b>" +
+                        fmt(p.valor) +
+                        '</b><button type="button" class="pag-x" data-act="del-pagamento" data-id="' +
+                        t.id +
+                        '" data-i="' +
+                        i +
+                        '" aria-label="Remover pagamento">🗑</button></div>'
+                      );
+                    })
+                    .join("") +
+                  "</div>"
+                : '<div class="pag-dica">Nenhum pagamento registrado ainda.</div>') +
+              '<button type="button" class="btn ghost small" data-act="add-pagamento" data-id="' +
+              t.id +
+              '">＋ Registrar pagamento</button>' +
+              "</div>"
+            );
+          })()
+        : "") +
       '<div class="form-actions">' +
       (t ? '<button type="button" class="btn danger" data-act="del-third" data-id="' + t.id + '">Excluir</button>' : "") +
       '<button class="btn" type="submit">' + (t ? "Salvar" : "Adicionar") + "</button>" +
       "</div></form>"
+    );
+  }
+
+  /* v1.29.0 — folha de PAGAMENTO PARCIAL: registra quanto entrou (vem
+     completando o que falta) e mostra o histórico com 🗑 para desfazer */
+  function pagamentoSheet(id) {
+    const t = id ? Store.thirdItem(id) : null;
+    if (!t) return;
+    const falta = Store.thirdFalta(t);
+    openSheet(
+      "<h2>💰 Registrar pagamento</h2>" +
+      '<p class="sheet-intro">' +
+      esc(t.person || "Sem nome") +
+      " · dívida de <b>" +
+      fmt(t.amount) +
+      "</b> · já pago <b>" +
+      fmt(Store.thirdPago(t)) +
+      "</b>" +
+      (falta ? " · falta <b>" + fmt(falta) + "</b>" : " · ✓ quitado") +
+      "</p>" +
+      '<form data-form="pagamento" data-id="' + t.id + '">' +
+      '<div class="field"><label>Valor pago</label><div class="amount-wrap"><span class="cur">R$</span>' +
+      '<input name="valor" inputmode="decimal" placeholder="0,00" value="' +
+      (falta
+        ? (falta / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })
+        : "") +
+      '" required></div>' +
+      '<div class="hint">Quem paga menos que o total continua com a dívida ' +
+      "aberta pelo valor que falta.</div></div>" +
+      '<div class="field"><label>Data do pagamento</label><input type="date" name="data" value="' +
+      today() +
+      '"></div>' +
+      '<div class="form-actions"><button class="btn" type="submit">Registrar</button></div>' +
+      "</form>"
     );
   }
 
@@ -5244,6 +5334,10 @@
       });
       /* v1.19 — é espelho do cartão compartilhado? manda o status pro gasto */
       if (t.gastoId && !paid) Store.par.enviarGastos().catch(function () {});
+      /* v1.29.0 — conta dividida? o ✓ também sincroniza (o resto do
+         registro já ia no salvar) — sem isto o outro lado ficava vendo
+         a dívida aberta */
+      if (t.divId) Store.par.enviarDivisao(t).catch(function () {});
       render();
       toast(
         paid
@@ -5251,11 +5345,36 @@
           : devo ? "Pago ✓ — dívida acertada" : "Marcado como devolvido ✓"
       );
     },
+    /* v1.29.0 — pagamento parcial (quem paga menos que o total) */
+    "add-pagamento"(el) {
+      pagamentoSheet(el.dataset.id);
+    },
+    "del-pagamento"(el) {
+      const id = el.dataset.id;
+      const idx = Number(el.dataset.i);
+      const rem = Store.removerPagamento(id, idx);
+      if (!rem) return;
+      const t = Store.thirdItem(id);
+      if (t && t.divId) Store.par.enviarDivisao(t).catch(function () {});
+      if (t) thirdSheet(t.id); /* reabre a folha com a lista atualizada */
+      render();
+      toast(
+        "Pagamento removido ✓",
+        function () {
+          Store.registrarPagamento(id, rem.valor, rem.data);
+          const t2 = Store.thirdItem(id);
+          if (t2 && t2.divId) Store.par.enviarDivisao(t2).catch(function () {});
+          if (t2) thirdSheet(t2.id);
+          render();
+          toast("Pagamento restaurado ✓");
+        }
+      );
+    },
     /* marca VÁRIOS de uma vez (com desfazer) */
-    "td-paid-all"() {
-      const alvos = terceirosAlvoMassa();
+    "td-paid-all"() {      const alvos = terceirosAlvoMassa();
       if (!alvos.length) return;
-      const total = alvos.reduce((s, t) => s + t.amount, 0);
+      /* v1.29.0 — o que este botão acerta é o que FALTA (parciais contam) */
+      const total = alvos.reduce((s, t) => s + Store.thirdFalta(t), 0);
       const noMes = (state.thirdView || "mes") === "mes";
       const onde = noMes
         ? " em " + monthLabel(state.month) + (state.thirdPerson ? " (" + state.thirdPerson + ")" : "")
@@ -5290,7 +5409,8 @@
     "td-pay-all"() {
       const alvos = devoAlvoMassa();
       if (!alvos.length) return;
-      const total = alvos.reduce((s, t) => s + t.amount, 0);
+      /* v1.29.0 — o que este botão acerta é o que FALTA (parciais contam) */
+      const total = alvos.reduce((s, t) => s + Store.thirdFalta(t), 0);
       askConfirm(
         "Pagar tudo em " + monthLabel(state.month) + "?",
         alvos.length + " conta(s) dividida(s) · " + fmt(total) +
@@ -5629,6 +5749,8 @@
     if (kind === "tx") return saveTx(form, fd);
     if (kind === "card") return saveCard(form, fd);
     if (kind === "third") return saveThird(form, fd);
+    /* v1.29.0 — pagamento parcial de uma dívida */
+    if (kind === "pagamento") return savePagamento(form, fd);
     /* v1.23.0 — pedido da aba 🛵 iFood */
     if (kind === "pedido") return savePedido(form, fd);
     if (kind === "openings") {
@@ -6151,10 +6273,32 @@
     );
   }
 
+  /* v1.29.0 — grava um pagamento parcial: soma no "já pago", fecha a
+     conta sozinho quando bate o total e sincroniza (conta dividida) */
+  function savePagamento(form, fd) {
+    const id = form.dataset.id;
+    const t = Store.thirdItem(id);
+    if (!t) return toast("Registro não encontrado");
+    const valor = parseMoney(fd.get("valor"));
+    if (valor <= 0) return toast("Informe o valor pago");
+    const eraAberto = t.status !== "paid";
+    const data = String(fd.get("data") || today());
+    Store.registrarPagamento(id, valor, data);
+    const t2 = Store.thirdItem(id);
+    if (t2 && t2.divId) Store.par.enviarDivisao(t2).catch(function () {});
+    closeSheet();
+    render();
+    const falta = Store.thirdFalta(t2);
+    toast(
+      eraAberto && t2 && t2.status === "paid"
+        ? "✓ Quitado — a dívida foi acertada"
+        : "Pagamento de " + fmt(valor) + " registrado · falta " + fmt(falta)
+    );
+  }
+
   function saveThird(form, fd) {
     /* link dividido (v1.16.0): não é gasto de terceiro — é a sua parte */
-    if (form.dataset.split === "1") return salvarDivisao(form, fd);
-    let item = null;
+    if (form.dataset.split === "1") return salvarDivisao(form, fd);    let item = null;
     const amount = parseMoney(fd.get("amount"));
     const person = String(fd.get("person") || "").trim();
     if (!person) return toast("Informe quem comprou");

@@ -120,7 +120,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas — e o botão **✅ Marcar fatura como paga** (**v1.28.0**): marca, o limite volta na hora; sem marcar, a fatura segue travando (com aviso ⚠️ na Home). **‹ ›** para ver os meses anteriores, onde as faturas antigas aparecem **✓ pagas** (**v1.28.1**) |
 | 🔢 Parcelamento | Compra parcelada vira um lançamento por mês (1/3, 2/3...) — o seletor **Valor total / Valor da parcela** divide o preço para você, e o campo **"Já paguei"** cria só as parcelas restantes, rotuladas **4/12 … 12/12** |
 | 📈 Onde entrou o dinheiro | Ranking das **entradas** por categoria com % do total — é ali que aparece quanto rendeu o cofrinho |
-| 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **🔎 filtro por cartão (v1.21)**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, e **🍽️ contas divididas (iFood etc.)** com resumo do mês |
+| 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **🔎 filtro por cartão (v1.21)**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, **🍽️ contas divididas (iFood etc.)** com resumo do mês — e **💰 pagamento parcial (v1.29.0)**: registre **quanto entrou**, a linha passa a mostrar **o que falta** e a dívida só fecha quando o total bate |
 | 🤝 Contas divididas | Dentro do lançamento: marca **"essa conta foi dividida"**, o app lança o valor **inteiro** e cobra **a metade da outra pessoa** em Terceiros — no fim do mês é um toque em **"Marcar todos como devolvidos"**. **Ao receber o link da divisão**: sua metade vira lançamento e a outra metade aparece em **💸 Devo** (v1.16.0) |
 | 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem). **v1.22.0 põe cada gasto na sua aba** (engrenagem ⚙️ só status) **e a CONTA DIVIDIDA com a pessoa vinculada sincroniza sozinha**; **v1.22.2 garante que os lançamentos NÃO se misturam** (os seus só nos seus, os dela só nos dela) |
 | 🛵 iFood | **A sexta aba da barra**: os pedidos de comida de vocês dois num lugar só. **Total do mês, metade de cada e o saldo**. **＋ Novo pedido** com valor, data, **cartão** e **"Dividido com"** (já vem com o nome do vínculo) → vira lançamento com a categoria **🛵 iFood** — **quem criou leva o valor cheio, o outro aparelho recebe a metade** (**v1.26.0**), e com cartão **cai no vencimento** igual aos lançamentos. A aba **lê da nuvem** (totais batem nos dois aparelhos) e mostra o **resumo 🛵 iFood** (sua metade) no **seu 👥 Terceiros** e nos **🧾 Lançamentos dela** |
@@ -1223,6 +1223,36 @@ próprio lançamento:
 > 🔎 Para conferir: novo lançamento → saída R$ 60,00 → marque a divisão com
 > "Bete" → Adicionar. Veja a pill `🤝 Bete R$ 30,00` na linha e o card
 > 🍽️ em Terceiros, com "A receber" subindo R$ 30,00.
+
+### 💰 Pagamento parcial em 👥 Terceiros (v1.29.0)
+
+Quem te deve **não pagou o valor todo**? Em vez de apagar o registro,
+marcar como pago ou deixar o valor errado, agora dá para registrar
+**quanto entrou**:
+
+- Na **linha**, o valor da direita vira **o que falta** e aparece a pill
+  ***"pago R$ 60,00 de R$ 100,00"*** — o ✓ só acerta quando o total
+  entra;
+- Na **folha do item** (toque na linha) abre o bloco **💰 Pagamento
+  parcial**: *Já pago / Falta receber*, o **histórico** com a data de
+  cada pagamento (🗑 para desfazer, com ↩) e o botão
+  **"＋ Registrar pagamento"** (o valor vem completando o que falta);
+- **Os totais passam a contar o que é verdade:** a Home 👥, o hero de
+  Terceiros, a pessoa e a visão **💸 Devo** somam o **que falta** em
+  "A receber/Devo" e o **que já entrou** em "Devolvido/Já paguei";
+- Quando o somatório bate com o valor, a dívida **vira "pago" sozinha**
+  (com a data do último pagamento) — e o ✓ continua valendo para quem
+  prefere marcar de uma vez;
+- **Conta dividida com a pessoa do vínculo:** o total recebido viaja para
+  o outro aparelho (SQL `divisoes_par.recebido`) — os dois veem o mesmo
+  *"falta R$ 40,00"*. O **histórico** fica no aparelho que registrou, e a
+  nuvem **não apaga** um pagamento local que ainda não foi enviado;
+- **Nada muda em Caixa nem Relatórios** — o gasto já está lançado; só a
+  cobrança fica precisa.
+
+> 🔎 Para conferir: 👥 Terceiros → toque numa dívida → **＋ Registrar
+> pagamento** → R$ 60,00. A linha passa a mostrar *falta R$ 40,00*;
+> registre os outros R$ 40,00 e ela vira **✓ devolvido** sozinha.
 
 ### ✔ Conferir com o extrato (v1.13.0)
 
