@@ -2755,22 +2755,41 @@
      Sem vínculo ativo tudo fica local (a aba funciona); ao vincular, a
      varredura empurra o que ficou pendente. */
   Store.pedidos = {
-    /* lançamento local → linha no servidor */
+    /* v1.26.0 — as linhas da nuvem (a aba 🛵 lê daqui para os totais
+       baterem nos dois aparelhos mesmo com o lançamento do outro lado
+       sendo só a metade) */
+    linhas() {
+      return lerPedidos();
+    },
+    /* lançamento local → linha no servidor.
+       v1.26.0 — quem CRIOU manda valor cheio + cartão + divisão; quem só
+       RECEBEU manda só o que é do lado dele (data/obs) — valor e cartão
+       são de quem criou (senão a METADE viraria o valor da linha e o
+       cartão local estragaria o do outro aparelho). */
     async enviar(tx) {
       const p = Store.par.ativo();
       if (!p || !ehPedido(tx)) return null;
       const valor = Math.round(Number(tx.amount) || 0);
       if (valor <= 0) return null;
+      const souAutor = tx.pedidoQuem !== "ela";
       const body = {
         par_id: p.id,
-        valor: valor,
         data: tx.date,
-        nota: String(tx.note || "").slice(0, 120) || null,
-        card_id: tx.cardId || null
+        nota: String(tx.note || "").slice(0, 120) || null
       };
-      const meuHash = JSON.stringify([
-        body.valor, body.data, body.nota, body.card_id
-      ]);
+      if (souAutor) {
+        body.valor = valor;
+        body.card_id = tx.cardId || null;
+        body.dividido = !!tx.pedidoDividido;
+        body.dividido_com = tx.pedidoDivididoCom || null;
+      }
+      /* o hash acompanha o que ESTE lado pode mudar (senão ele nunca
+         bateria e empurraria à toa em toda sincronização) */
+      const meuHash = JSON.stringify(
+        souAutor
+          ? [body.valor, body.data, body.nota, body.card_id, body.dividido, body.dividido_com]
+          : [body.data, body.nota]
+      );
       if (tx.pedidoId) {
         /* já tem linha: só manda se mudou DESDE a última vez que eu
            sincronizei (senão eu sobrescreveria a edição do outro lado) */
@@ -2811,10 +2830,21 @@
     /* exclusão propagada (o "Desfazer" da UI chama restaurar) */
     async remover(tx) {
       if (!tx || !tx.pedidoId) return false;
+      const quando = new Date().toISOString();
       await supa("/rest/v1/pedidos_par?id=eq." + encodeURIComponent(tx.pedidoId), {
         method: "PATCH",
-        body: JSON.stringify({ removido_em: new Date().toISOString() })
+        body: JSON.stringify({ removido_em: quando })
       });
+      /* v1.26.0 — atualiza o CACHE LOCAL também: a aba 🛵 lê da nuvem
+         (guardada aqui) e senão continuaria contando o pedido até a
+         próxima sincronização */
+      gravarPedidos(
+        lerPedidos().map((r) =>
+          r && r.id === tx.pedidoId
+            ? Object.assign({}, r, { removido_em: quando })
+            : r
+        )
+      );
       return true;
     },
     async restaurar(tx) {
@@ -2823,6 +2853,13 @@
         method: "PATCH",
         body: JSON.stringify({ removido_em: null })
       });
+      gravarPedidos(
+        lerPedidos().map((r) =>
+          r && r.id === tx.pedidoId
+            ? Object.assign({}, r, { removido_em: null })
+            : r
+        )
+      );
       return true;
     },
 
@@ -2875,21 +2912,27 @@
       linhas.forEach(function (r) {
         if (!r || r.removido_em || r.par_id !== p.id) return;
         /* quem pediu, do MEU ponto de vista: "eu" se fui eu que criei */
-        const quem = meu && r.autor === meu ? "eu" : "ela";
+        const souAutor = !!(meu && r.autor === meu);
+        const quem = souAutor ? "eu" : "ela";
+        const cheio = Math.round(Number(r.valor) || 0);
         const copia = r.card_id
           ? Store.data.cards.find((c) => c && c.par === r.card_id) || null
           : null;
-        const hash = JSON.stringify([
-          Math.round(Number(r.valor) || 0),
-          r.data,
-          String(r.nota || "").slice(0, 120) || null,
-          r.card_id || null
-        ]);
+        /* v1.26.0 — o hash acompanha o que ESTE lado pode mudar (o autor:
+           valor/cartão/divisão; o outro: data/obs) */
+        const hash = JSON.stringify(
+          souAutor
+            ? [cheio, r.data, String(r.nota || "").slice(0, 120) || null,
+               r.card_id || null, !!r.dividido, r.dividido_com || null]
+            : [r.data, String(r.nota || "").slice(0, 120) || null]
+        );
         let t = Store.data.transactions.find((x) => x && x.pedidoId === r.id);
         if (!t) {
+          /* v1.26.0 — dividido? o OUTRO lado recebe a METADE; quem criou
+             fica com o valor cheio (foi ele que pagou) */
           Store.addTx({
             type: "out",
-            amount: Math.round(Number(r.valor) || 0),
+            amount: souAutor || !r.dividido ? cheio : Math.round(cheio / 2),
             date: r.data,
             note: r.nota || "",
             catId: "out_ifood",
@@ -2897,18 +2940,40 @@
             accId: copia ? null : Store.defaultAccId(),
             pedidoId: r.id,
             pedidoQuem: quem,
+            pedidoDividido: !!r.dividido,
+            pedidoDivididoCom: r.dividido_com || null,
             pedidoHash: hash
           });
           criados++;
           return;
         }
+        if (souAutor) {
+          /* meu lançamento já está com o valor certo — só completa os
+             campos novos da divisão (os pedidos antigos não tinham) */
+          const patchA = {};
+          if (t.pedidoDividido !== !!r.dividido)
+            patchA.pedidoDividido = !!r.dividido;
+          if ((t.pedidoDivididoCom || null) !== (r.dividido_com || null))
+            patchA.pedidoDivididoCom = r.dividido_com || null;
+          if (t.pedidoQuem !== quem) patchA.pedidoQuem = quem;
+          if (t.pedidoHash !== hash) patchA.pedidoHash = hash;
+          if (Object.keys(patchA).length) {
+            Store.updateTx(t.id, patchA);
+            atualizados++;
+          }
+          return;
+        }
+        const alvo = r.dividido ? Math.round(cheio / 2) : cheio;
         const patch = {};
-        if (Number(t.amount) !== Math.round(Number(r.valor) || 0))
-          patch.amount = Math.round(Number(r.valor) || 0);
+        if (Number(t.amount) !== alvo) patch.amount = alvo;
         if (t.date !== r.data) patch.date = r.data;
         if (String(t.note || "") !== String(r.nota || "")) patch.note = r.nota || "";
         const cardId = copia ? copia.id : null;
         if ((t.cardId || null) !== cardId) patch.cardId = cardId;
+        if (t.pedidoDividido !== !!r.dividido)
+          patch.pedidoDividido = !!r.dividido;
+        if ((t.pedidoDivididoCom || null) !== (r.dividido_com || null))
+          patch.pedidoDivididoCom = r.dividido_com || null;
         if (t.pedidoHash !== hash) patch.pedidoHash = hash;
         if (t.pedidoQuem !== quem) patch.pedidoQuem = quem;
         if (Object.keys(patch).length) {

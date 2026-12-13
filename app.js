@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.25.0";
+  const APP_VERSION = "1.26.0";
   const BUILD_DATE = "10/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -2207,6 +2207,17 @@
             '<option value="' + esc(c.id) + '">' + esc(cardLabel(c)) + "</option>"
         )
         .join("");
+    /* v1.26.0 — dividido: com vínculo ativo o NOME da outra pessoa já
+       vem na lista e pré-marcado (é só confirmar); sem vínculo, só
+       "Não dividido" (não tem com quem dividir). */
+    const p = Store.par.ativo();
+    const nomeVinc = p ? parNome(p) : "";
+    const optsDiv = p
+      ? '<option value="1" selected>🤝 Dividido com ' +
+        esc(nomeVinc) +
+        " (metade para cada)</option>" +
+        '<option value="">Não dividido (valor cheio, só para mim)</option>'
+      : '<option value="">Não dividido</option>';
     openSheet(
       "<h2>🛵 Novo pedido</h2>" +
       '<p class="hint">Vira um lançamento normal com a categoria <b>iFood</b> — ' +
@@ -2219,6 +2230,9 @@
       '<div class="field"><label>Cartão</label><select name="cardId">' +
       opts +
       "</select></div></div>" +
+      '<div class="field"><label>Dividido com</label><select name="dividido">' +
+      optsDiv +
+      "</select></div>" +
       '<div class="field"><label>Loja / obs.</label><input name="note" maxlength="80" ' +
       'placeholder="Ex.: iFood, Rappi, pizzaria..."></div>' +
       '<div class="form-actions"><button class="btn" type="submit">✅ Adicionar pedido</button></div>' +
@@ -2227,12 +2241,21 @@
   }
 
   function rowPedido(t) {
+    /* v1.26.0 — a linha da nuvem não tem id de lançamento: para abrir a
+       folha, acha o lançamento local correspondente (pedidoId) */
+    const alvo =
+      t.fonte === "linha"
+        ? Store.data.transactions.find((x) => x && x.pedidoId === t.id)
+        : t;
     const c = t.cardId ? Store.card(t.cardId) : null;
     const p = Store.par.ativo();
     const quem =
       t.pedidoQuem === "ela" ? (p ? parNome(p) : "ela") : "você";
+    const boughtAt = alvo ? alvo.boughtAt : null;
     return (
-      '<div class="row-item" data-act="edit-tx" data-id="' + t.id + '">' +
+      '<div class="row-item"' +
+      (alvo ? ' data-act="edit-tx" data-id="' + alvo.id + '"' : "") +
+      ">" +
       '<div class="row-ico">🛵</div>' +
       '<div class="row-mid"><div class="t">' +
       esc(t.note || "Pedido") +
@@ -2240,13 +2263,15 @@
       '<div class="s">' +
       /* v1.25.0: a compra foi para OUTRO ciclo (fatura) → mostra o dia
          em que você comprou, igual aos lançamentos */
-      (t.boughtAt && t.boughtAt !== t.date
+      (boughtAt && boughtAt !== t.date
         ? '<span class="pill bought-pill" title="Data da compra">comp. ' +
-          esc(ddmmaa(t.boughtAt)) +
+          esc(ddmmaa(boughtAt)) +
           "</span>"
         : "") +
       '<span class="pill">' + esc(ddmmaa(t.date)) + "</span>" +
       '<span class="pill">' + esc(quem) + "</span>" +
+      /* v1.26.0: conta dividida → o outro aparelho recebe a metade */
+      (t.pedidoDividido ? '<span class="pill">🤝 dividido</span>' : "") +
       (c ? '<span class="pill card-pill">' + esc(cardLabel(c)) + "</span>" : "") +
       "</div></div>" +
       '<div class="row-val out">' + fmt(t.amount) + "</div></div>"
@@ -2258,9 +2283,7 @@
      sozinho se apagar um pedido). Cada um vê só a SUA metade (total ÷ 2)
      quando há vínculo; sem vínculo, o total. */
   function resumoIFood(mk) {
-    const doMes = Store.transactions().filter(
-      (t) => t && t.type === "out" && t.catId === "out_ifood" && t.date.slice(0, 7) === mk
-    );
+    const doMes = pedidosDoMes(mk);
     if (!doMes.length) return null;
     const total = doMes.reduce((s, t) => s + t.amount, 0);
     const temPar = !!Store.par.ativo();
@@ -2303,12 +2326,57 @@
     );
   }
 
+  /* v1.26.0 — a FONTE dos pedidos do mês, usada pela ABA e pelo RESUMO
+     (assim os dois mostram o mesmo número nos DOIS aparelhos): as
+     LINHAS da nuvem (pedidos_par) + o lançamento local que ainda não
+     tem linha (pedido criado offline / sem vínculo). */
+  function pedidosDoMes(mk) {
+    const pPar = Store.par.ativo();
+    const meu =
+      Store.auth && Store.auth.session() ? Store.auth.session().user_id : null;
+    const linhas = pPar
+      ? Store.pedidos
+          .linhas()
+          .filter(
+            (r) =>
+              r &&
+              !r.removido_em &&
+              r.par_id === pPar.id &&
+              String(r.data || "").slice(0, 7) === mk
+          )
+          .map(function (r) {
+            const copia = r.card_id
+              ? Store.data.cards.find((c) => c && c.par === r.card_id) || null
+              : null;
+            return {
+              id: r.id,
+              fonte: "linha",
+              amount: Math.round(Number(r.valor) || 0),
+              date: r.data,
+              note: r.nota || "",
+              cardId: copia ? copia.id : null,
+              pedidoQuem: meu && r.autor === meu ? "eu" : "ela",
+              pedidoDividido: !!r.dividido
+            };
+          })
+      : [];
+    const idsLinhas = {};
+    linhas.forEach((l) => (idsLinhas[l.id] = true));
+    return linhas.concat(
+      Store.transactions().filter(
+        (t) =>
+          t &&
+          t.type === "out" &&
+          t.catId === "out_ifood" &&
+          t.date.slice(0, 7) === mk &&
+          !(t.pedidoId && idsLinhas[t.pedidoId])
+      )
+    );
+  }
+
   function viewIfood() {
     const mk = state.month;
-    const todos = Store.transactions().filter(
-      (t) => t && t.type === "out" && t.catId === "out_ifood"
-    );
-    const doMes = todos.filter((t) => t.date.slice(0, 7) === mk);
+    const doMes = pedidosDoMes(mk);
     const total = doMes.reduce((s, t) => s + t.amount, 0);
     const eu = doMes
       .filter((t) => t.pedidoQuem !== "ela")
@@ -5920,6 +5988,10 @@
         data = ciclo.vence;
       }
     }
+    /* v1.26.0 — dividido? quem criou fica com o VALOR CHEIO (pagou) e o
+       OUTRO aparelho recebe a metade, já rotulado com o nome. */
+    const dividido = String(fd.get("dividido") || "") === "1";
+    const pPar = Store.par.ativo();
     const tx = Store.addTx({
       type: "out",
       amount: valor,
@@ -5929,14 +6001,17 @@
       catId: "out_ifood",
       cardId: cardId || null,
       accId: cardId ? null : Store.defaultAccId(),
-      pedidoQuem: "eu"
+      pedidoQuem: "eu",
+      pedidoDividido: dividido,
+      pedidoDivididoCom: dividido && pPar ? parNome(pPar) : null
     });
     empurraPedido(tx);
     closeSheet();
     render();
     toast(
       "Pedido registrado ✓" +
-        (Store.par.ativo() ? "" : " · só local (sem vínculo)")
+        (dividido && pPar ? " · dividido com " + parNome(pPar) : "") +
+        (pPar ? "" : " · só local (sem vínculo)")
     );
   }
 

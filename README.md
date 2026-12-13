@@ -123,7 +123,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **🔎 filtro por cartão (v1.21)**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, e **🍽️ contas divididas (iFood etc.)** com resumo do mês |
 | 🤝 Contas divididas | Dentro do lançamento: marca **"essa conta foi dividida"**, o app lança o valor **inteiro** e cobra **a metade da outra pessoa** em Terceiros — no fim do mês é um toque em **"Marcar todos como devolvidos"**. **Ao receber o link da divisão**: sua metade vira lançamento e a outra metade aparece em **💸 Devo** (v1.16.0) |
 | 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem). **v1.22.0 põe cada gasto na sua aba** (engrenagem ⚙️ só status) **e a CONTA DIVIDIDA com a pessoa vinculada sincroniza sozinha**; **v1.22.2 garante que os lançamentos NÃO se misturam** (os seus só nos seus, os dela só nos dela) |
-| 🛵 iFood | **A sexta aba da barra**: os pedidos de comida de vocês dois num lugar só. **Total do mês, metade de cada e o saldo** ("falta R$ X para a Bete"). **＋ Novo pedido** com valor, data e **cartão** → vira lançamento normal com a categoria **🛵 iFood** (já conta em Relatórios, caixa e fatura) — e com cartão **cai no vencimento** igual aos lançamentos (**v1.25.0**). **Sincroniza nos dois lados** (criar/editar/excluir com ↩ Desfazer) e mostra um **resumo 🛵 iFood** (sua metade, do mês visível) no **seu 👥 Terceiros** e nos **🧾 Lançamentos dela** |
+| 🛵 iFood | **A sexta aba da barra**: os pedidos de comida de vocês dois num lugar só. **Total do mês, metade de cada e o saldo**. **＋ Novo pedido** com valor, data, **cartão** e **"Dividido com"** (já vem com o nome do vínculo) → vira lançamento com a categoria **🛵 iFood** — **quem criou leva o valor cheio, o outro aparelho recebe a metade** (**v1.26.0**), e com cartão **cai no vencimento** igual aos lançamentos. A aba **lê da nuvem** (totais batem nos dois aparelhos) e mostra o **resumo 🛵 iFood** (sua metade) no **seu 👥 Terceiros** e nos **🧾 Lançamentos dela** |
 | 🛡️ Reserva + 📊 Compatibilidade | **Marque 🛡️ as contas de emergência** (cofrinho, poupança) em Ajustes → 💰 Contas: elas ficam **fora do Disponível** da Home (que mostra *"🛡️ Reserva R$ X · total R$ Y"*), e transferir para elas **tira do disponível**. Embaixo do Caixa, o cartão **📊 Compatibilidade** diz se **dá para viver com o que entra**: ✅ sobrou / ⚠️ gastou a mais, com o mês e a **média de 3 meses** — **v1.24.0** |
 | 🔍 Cópias de segurança | **Comparar e recuperar**: ⚙️ Ajustes lista as **cópias automáticas** (até 3, datadas) e o **🔍 Conferir** mostra **o que só a cópia tem** — o **➕ Recuperar só o que falta** devolve os itens ausentes **sem apagar nada** do que já está lá. Aviso de conflito agora detecta quando **a nuvem tem menos lançamentos** que o aparelho — **v1.24.1** |
 | 📊 Relatórios | Gráfico de 6 meses, ranking de categorias, médias, **filtro por categoria (com detalhe mês a mês)** e **⚖️ comparação de dois meses lado a lado** |
@@ -957,6 +957,19 @@ Toque no resumo → abre a aba **🛵 iFood** com o detalhe. Os
 **lançamentos individuais continuam existindo** (Relatórios, caixa e
 fatura seguem certos) — o resumo é só uma **visão** por cima, do **mês
 visível** (‹ › troca junto).
+
+**Conta dividida automática (v1.26.0):**
+
+- Ao criar o pedido, o campo **"Dividido com"** já vem **pré-marcado
+  com o nome da pessoa do vínculo** (sem vínculo: só "Não dividido");
+- **Quem criou** fica com o **valor cheio** (foi ele que pagou); **o
+  outro aparelho recebe a metade**, já rotulada com **🤝 dividido**;
+- **A aba 🛵 lê da nuvem** (linhas de `pedidos_par`) → os **totais batem
+  nos dois aparelhos** mesmo com o lançamento do outro lado sendo só a
+  metade; sem linha (offline/sem vínculo), cai para o lançamento local;
+- **Os pedidos antigos nascem divididos** (a coluna nasce `true`) → o
+  aparelho do outro lado ajusta para metade **sozinho** na primeira
+  sincronização.
 
 **SQL:** a tabela `pedidos_par` (RLS só para vocês dois) está no bloco
 final do `SQL_COMPARTILHADO.sql`. **[rodado em 09/12/2026]**

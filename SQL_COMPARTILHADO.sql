@@ -275,3 +275,17 @@ create policy "pedidos delete" on public.pedidos_par for delete to authenticated
 grant select, insert, update, delete on public.pedidos_par to authenticated;
 
 -- pronto: o pedido feito num celular aparece no outro.
+
+-- =====================================================================
+-- v1.26.0 — PEDIDO DIVIDIDO (quem cria leva o valor cheio, o outro a metade)
+-- (rodar UMA vez; seguro rodar de novo — é idempotente)
+-- =====================================================================
+-- `dividido` nasce TRUE: os pedidos já existentes viram divididos
+-- sozinhos e o aparelho do outro lado ajusta para metade na primeira
+-- sincronização. `dividido_com` guarda o nome de quem divide (a pessoa
+-- do vínculo vem pré-marcada no formulário).
+alter table public.pedidos_par
+  add column if not exists dividido boolean not null default true,
+  add column if not exists dividido_com text;
+
+-- pronto: dividido com rotulo, sem digitar nada.
