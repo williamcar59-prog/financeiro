@@ -8,8 +8,8 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.28.0";
-  const BUILD_DATE = "12/12/2026"; /* data da publicação */
+  const APP_VERSION = "1.28.1";
+  const BUILD_DATE = "13/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -1264,6 +1264,8 @@
       '<div class="top"><div><h1>Cartões</h1>' +
       '<div class="sub">' + (cards.length ? resumo : "Fatura, vale e dívida num lugar só") + "</div></div>" +
       '<button class="icon-btn" data-act="new-card" aria-label="Novo cartão">＋</button></div>' +
+      /* v1.28.1 — ‹ › para ver as faturas dos meses anteriores (histórico) */
+      monthNav() +
       body
     );
   }
@@ -1285,6 +1287,20 @@
     const desde = String(Store.data.faturasPagasDesde || "0000-00-00");
     const ativa = iso >= desde;
     const pago = Store.faturaPaga(c.id, mk);
+    /* v1.28.1 — fatura anterior à ativação: a migração já a gravou como
+       paga (histórico). Sem botão aqui, porque tocar não mudaria nada. */
+    if (iso < desde) {
+      const f = (Store.data.faturasPagas || []).filter(
+        (x) => x && x.cardId === c.id && x.mk === mk
+      )[0];
+      return (
+        '<div class="bar-lbl">' +
+        (f && f.pago_em
+          ? "✓ Paga em " + esc(fullDate(f.pago_em)) + " · fatura anterior à ativação (regra antiga)"
+          : "✓ Liberada sozinha antes da ativação (regra antiga)") +
+        "</div>"
+      );
+    }
     let h =
       '<button class="cc-btn" data-act="fatura-paga" data-id="' + c.id +
       '" data-mk="' + mk + '">' +

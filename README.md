@@ -117,7 +117,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 🏠 Painel | **Caixa acumulado** (saldo que veio do mês anterior + mês atual), entradas × saídas, faturas, a receber, **comparativo com o mês anterior (gastei X% a mais/a menos)** |
 | 💰 Contas | **Saldo separado por conta** (Conta, Cofrinho, Dinheiro...) + 💸 transferência e 📈 rendimento — a soma das contas é o Caixa do Painel |
 | 🧾 Lançamentos | Entrada/saída, categorias, contas, filtro por mês e por tipo, **🔎 filtro por cartão (v1.21)**, **🔍 busca em todos os meses**, **agrupar por dia 📅 ou por categoria 🏷️ (com total)** |
-| 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas — e o botão **✅ Marcar fatura como paga** (**v1.28.0**): marca, o limite volta na hora; sem marcar, a fatura segue travando (com aviso ⚠️ na Home) |
+| 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas — e o botão **✅ Marcar fatura como paga** (**v1.28.0**): marca, o limite volta na hora; sem marcar, a fatura segue travando (com aviso ⚠️ na Home). **‹ ›** para ver os meses anteriores, onde as faturas antigas aparecem **✓ pagas** (**v1.28.1**) |
 | 🔢 Parcelamento | Compra parcelada vira um lançamento por mês (1/3, 2/3...) — o seletor **Valor total / Valor da parcela** divide o preço para você, e o campo **"Já paguei"** cria só as parcelas restantes, rotuladas **4/12 … 12/12** |
 | 📈 Onde entrou o dinheiro | Ranking das **entradas** por categoria com % do total — é ali que aparece quanto rendeu o cofrinho |
 | 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **🔎 filtro por cartão (v1.21)**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, e **🍽️ contas divididas (iFood etc.)** com resumo do mês |
@@ -933,6 +933,14 @@ Fechamento 20/12 · Vence 01/12
 venceram **antes de atualizar** continuam liberando o limite
 **sozinhas** (nada trava, nada despenca); **a partir da atualização** o
 limite só libera quando você tocar no ✅.
+
+**Faturas antigas ficam como pagas (v1.28.1):** na primeira aberta após
+atualizar, o app **grava como pagas as faturas anteriores à ativação** —
+com a **data do vencimento** (é o pagamento em dia que o app sempre
+assumiu, a mesma regra do Caixa). Assim o histórico mostra
+*"✓ Paga em 05/11/2026 · fatura anterior à ativação (regra antiga)"*
+**sem botão nenhum** (tocar nele não mudaria nada). E a aba **💳 Cartões
+ganhou ‹ ›** para você olhar os meses anteriores.
 
 > O **Caixa** da Home continua descontando a compra no vencimento (regra
 > antiga do app: assume pagamento em dia) — o **Disponível do cartão** é

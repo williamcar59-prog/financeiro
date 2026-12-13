@@ -475,6 +475,12 @@
         "-" +
         String(dd.getDate()).padStart(2, "0");
     }
+    /* v1.28.1: uma única vez, grava como PAGAS as faturas anteriores à
+       ativação (elas já liberavam o limite sozinhas — é só histórico) */
+    if (!db.faturasAntigas) {
+      marcaFaturasAntigas();
+      db.faturasAntigas = true;
+    }
     if (typeof db.settings.initialBalance !== "number") db.settings.initialBalance = 0;
     if (db.settings.initialBalance) {
       const alvo = db.accounts.find((a) => a.type === "bank") || db.accounts[0];
@@ -503,6 +509,36 @@
     const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const dia = Math.min(Math.max(1, Number(n) || 1), ultimo);
     return new Date(Date.UTC(y, m - 1, dia)).toISOString().slice(0, 10);
+  }
+
+  /* v1.28.1 — as faturas vencidas ANTES de ativar a regra "✅ Pago a
+     fatura" já eram liberadas sozinhas (regra antiga da v1.22.3). Para o
+     histórico não ficar com um botão que não faz efeito, grava essas
+     faturas como PAGAS — com a data do VENCIMENTO, porque o app sempre
+     assumiu pagamento em dia (a mesma regra do Caixa). Faturas da
+     ATIVAÇÃO em diante ficam de fora: essas precisam do toque de
+     verdade. Roda uma única vez (flag `faturasAntigas`). */
+  function marcaFaturasAntigas() {
+    const desde = String(db && db.faturasPagasDesde ? db.faturasPagasDesde : "");
+    if (!desde) return 0;
+    if (!Array.isArray(db.faturasPagas)) db.faturasPagas = [];
+    let n = 0;
+    (db.cards || []).forEach(function (c) {
+      if (!c || Store.cardKind(c) !== "credito") return;
+      const diaDue = Math.min(Number(c.due) || 10, 28);
+      /* 24 meses para trás: história de sobra e o array fica pequeno */
+      for (let i = 1; i <= 24; i++) {
+        const mk = Store.addMesesISO(desde.slice(0, 7) + "-01", -i).slice(0, 7);
+        const p = mk.split("-");
+        const vence = isoDia(Number(p[0]), Number(p[1]), diaDue);
+        if (!(vence < desde)) continue; /* da ativação em diante: precisa do ✅ */
+        if (Store.faturaPaga(c.id, mk)) continue;
+        if (!Store.cardInvoice(c.id, mk).total) continue; /* sem fatura no mês */
+        db.faturasPagas.push({ cardId: c.id, mk: mk, pago_em: vence });
+        n++;
+      }
+    });
+    return n;
   }
 
   const Store = {
@@ -1089,6 +1125,14 @@
       db.faturasPagas = l;
       persist(); /* grava + agenda o envio (a nuvem leva junto) */
       return true;
+    },
+    /* v1.28.1 — varredura das faturas anteriores à ativação (roda sozinha
+       na migração; exposta para reprocessar) */
+    faturasAntigas() {
+      const n = marcaFaturasAntigas();
+      db.faturasAntigas = true;
+      persist();
+      return n;
     },
     /* ---------- VALE (VR/VA) --------------------------------------------
        crédito que a empresa deposita no mês, o que já foi usado (minhas
