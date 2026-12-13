@@ -943,19 +943,28 @@ vocês dois — iFood, Rappi, restaurante, o que for.
   quando vocês vincularem (o que ficou pendente vai junto na primeira
   sincronização).
 
-**Resumo nas outras abas (v1.25.0)** — um item só, calculado na hora
-(não é lançamento: não grava, não sincroniza, some sozinho se apagar um
-pedido):
+**Resumo nas outras abas (v1.25.0 → v1.27.0)** — um item só, calculado
+na hora (não é lançamento: não grava, não sincroniza, some sozinho se
+apagar um pedido):
 
 | Onde | O que aparece |
 |---|---|
-| **Seu celular → 👥 Terceiros** | `🛵 iFood · dezembro  R$ 30,00` · *sua metade* (total ÷ 2) |
+| **Seu celular → 🧾 Lançamentos** | `🛵 iFood · dezembro  R$ 30,00` · *sua metade* |
+| **Seu celular → 👥 Terceiros** | o mesmo item, com a contagem de pedidos |
 | **Celular dela → 🧾 Lançamentos** | `🛵 iFood · dezembro  R$ 30,00` · *sua metade* |
 | **Sem vínculo** | o **total** nos 🧾 Lançamentos |
 
-Toque no resumo → abre a aba **🛵 iFood** com o detalhe. Os
-**lançamentos individuais continuam existindo** (Relatórios, caixa e
-fatura seguem certos) — o resumo é só uma **visão** por cima, do **mês
+**Os lançamentos individuais de iFood estão FORA da lista** (v1.27.0) —
+o detalhe fica na aba **🛵** (é lá que você consulta ✓). Eles **continuam
+nos dados**: Relatórios, caixa, fatura e 📊 Compatibilidade seguem
+contando certo, e **na busca (lupa) eles voltam** — se você procurar
+"pizza", acha.
+
+> ⚠️ Como o item mostra a **metade** e os "Saídas do mês" somam o valor
+> **inteiro** (você escolheu assim), o número do topo pode ser maior que
+> o item visível — é esperado.
+
+Toque no resumo → abre a aba **🛵 iFood** com o detalhe. Ele é do **mês
 visível** (‹ › troca junto).
 
 **Conta dividida automática (v1.26.0):**

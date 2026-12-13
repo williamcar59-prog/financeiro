@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.26.0";
+  const APP_VERSION = "1.27.0";
   const BUILD_DATE = "10/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -671,6 +671,13 @@
             destLabel(t).toLowerCase().indexOf(q) > -1 ||
             (t.amount / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }).indexOf(q) > -1)
       );
+    /* v1.27.0 — os pedidos iFood são consultados na aba 🛵: aqui a
+       lista mostra UM item só (o resumo abaixo). Na busca eles voltam
+       — se você procurou, é porque quer achar. */
+    if (!q)
+      base = base.filter(
+        (t) => !(t.type === "out" && t.catId === "out_ifood")
+      );
     /* v1.21.0 — e a lista responde ao cartão escolhido */
     let list = state.txCard
       ? base.filter((t) => cardOk(t.cardId, state.txCard))
@@ -773,12 +780,11 @@
           '" data-act="tx-agrup" data-v="cat">🏷️ Por categoria</button>' +
           "</div>"
         : "") +
-      /* v1.25.0 — resumo 🛵 iFood: nos Lançamentos DELA (ou sem vínculo,
-         o total). No DONO ele fica na 👥 Terceiros, não aqui. */
+      /* v1.27.0 — resumo 🛵 iFood nos Lançamentos DOS DOIS lados (o
+         detalhe fica na aba 🛵); some com busca ativa, quando os
+         individuais voltam à lista */
       (function () {
-        const p = Store.par.ativo();
-        if (p && Store.par.souDono(p)) return "";
-        if (q) return ""; /* com busca ativa, poluiria o resultado */
+        if (q) return "";
         const r = resumoIFood(state.month);
         return r ? cardResumoIFood(r, state.month) : "";
       })() +
