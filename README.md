@@ -117,7 +117,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 🏠 Painel | **Caixa acumulado** (saldo que veio do mês anterior + mês atual), entradas × saídas, faturas, a receber, **comparativo com o mês anterior (gastei X% a mais/a menos)** |
 | 💰 Contas | **Saldo separado por conta** (Conta, Cofrinho, Dinheiro...) + 💸 transferência e 📈 rendimento — a soma das contas é o Caixa do Painel |
 | 🧾 Lançamentos | Entrada/saída, categorias, contas, filtro por mês e por tipo, **🔎 filtro por cartão (v1.21)**, **🔍 busca em todos os meses**, **agrupar por dia 📅 ou por categoria 🏷️ (com total)** |
-| 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas |
+| 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas — e o botão **✅ Marcar fatura como paga** (**v1.28.0**): marca, o limite volta na hora; sem marcar, a fatura segue travando (com aviso ⚠️ na Home) |
 | 🔢 Parcelamento | Compra parcelada vira um lançamento por mês (1/3, 2/3...) — o seletor **Valor total / Valor da parcela** divide o preço para você, e o campo **"Já paguei"** cria só as parcelas restantes, rotuladas **4/12 … 12/12** |
 | 📈 Onde entrou o dinheiro | Ranking das **entradas** por categoria com % do total — é ali que aparece quanto rendeu o cofrinho |
 | 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **🔎 filtro por cartão (v1.21)**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, e **🍽️ contas divididas (iFood etc.)** com resumo do mês |
@@ -900,25 +900,44 @@ escolha o cartão (ou **💰 Sem cartão**) → toque em **💳 Todos os
 cartões** para voltar ao normal. Não muda nada nos seus dados — é só
 uma lente para olhar.
 
-### 💠 Disponível do cartão volta todo mês (v1.22.3 → v1.23.0)
+### 💠 Disponível do cartão — e o ✅ "Pago a fatura" (v1.22.3 → v1.28.0)
 
 Na folha do cartão (e no rosto do cartão 🤝 que ela enxerga) aparece
-**"Limite usado X% · disponível Y"**. Esse número agora conta **só o que
-ainda está devido** — compras e parcelas **que vencem deste mês em
-diante**:
+**"Limite usado X% · disponível Y"**. Esse número conta **só o que
+ainda está devido**:
 
-- a fatura dos **meses passados sai sozinha** no início de cada ciclo →
-  o **Disponível volta ao limite automaticamente**, sem nenhuma
-  confirmação sua;
-- compras **atuais e parcelas futuras** continuam descontando (suas e as
-  de terceiros — o banco cobra tudo);
+- compras e parcelas **que vencem deste mês em diante** descontam (suas e
+  as de terceiros — o banco cobra tudo);
 - a **Fatura do mês** e as **Próx. faturas** continuam como sempre.
 
-> **Limite honesto deste modelo:** o app não sabe quando você pagou a
-> fatura (o pagamento é lançado como saída da conta, sem ligação com o
-> cartão), então se você **não pagar**, ele ainda assim libera o limite
-> no mês seguinte. Se um dia quiser precisão total, dá para criar um
-> botão **"Pago a fatura"** — mas aí seria uma confirmação mensal.
+**✅ Pago a fatura (v1.28.0):** no rosto do cartão (**💳 Cartões**) tem
+um botão para a fatura do mês visível (‹ › troca o mês):
+
+```
+Fatura de dezembro        R$ 250,00
+Fechamento 20/12 · Vence 01/12
+[✅ Marcar como paga]     ← botão
+  ✓ Paga em 12/12/2026 · esse valor já liberou o limite
+  (depois vira: [↩ Desmarcar como paga])
+```
+
+- **Marcada** → sai do cálculo e o **limite volta na hora**;
+- **Não marcada** → continua **travando o limite** (igual ao banco);
+- **Venceu e não marcou** → a **Home avisa**: *"⚠️ Fatura vencida sem
+  marcar como paga — Itaú · dezembro R$ 250,00"*, com botão para ir
+  direto às Cartões;
+- a marcação é **dado do app** (vai no backup e sincroniza nos dois
+  aparelhos) — **nenhum SQL**.
+
+**Regra escolhida na v1.28.0 — "a partir de agora":** faturas que
+venceram **antes de atualizar** continuam liberando o limite
+**sozinhas** (nada trava, nada despenca); **a partir da atualização** o
+limite só libera quando você tocar no ✅.
+
+> O **Caixa** da Home continua descontando a compra no vencimento (regra
+> antiga do app: assume pagamento em dia) — o **Disponível do cartão** é
+> que passa a ser mais preciso. São perguntas diferentes: *"o que o
+> banco libera"* × *"quanto você tem em conta"*.
 
 ### 🛵 iFood — pedidos de comida dos dois lados (v1.23.0 → v1.25.0)
 

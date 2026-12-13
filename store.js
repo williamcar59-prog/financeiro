@@ -462,6 +462,19 @@
         if (c && typeof c === "object" && !c.kind) c.kind = "credito";
       });
     if (!db.settings || typeof db.settings !== "object") db.settings = { initialBalance: 0 };
+    /* v1.28.0 — faturas marcadas como pagas + desde quando a regra vale
+       (data LOCAL: `t.date` das compras vem do formulário, local — com
+       UTC a comparação quebrava à noite) */
+    if (!Array.isArray(db.faturasPagas)) db.faturasPagas = [];
+    if (!db.faturasPagasDesde) {
+      const dd = new Date();
+      db.faturasPagasDesde =
+        dd.getFullYear() +
+        "-" +
+        String(dd.getMonth() + 1).padStart(2, "0") +
+        "-" +
+        String(dd.getDate()).padStart(2, "0");
+    }
     if (typeof db.settings.initialBalance !== "number") db.settings.initialBalance = 0;
     if (db.settings.initialBalance) {
       const alvo = db.accounts.find((a) => a.type === "bank") || db.accounts[0];
@@ -1027,25 +1040,55 @@
         .reduce((s, t) => s + t.amount, 0);
       return mine + others;
     },
-    /* QUANTO DO LIMITE ESTÁ USADO (v1.22.3): só o que VENCE deste mês em
-       diante. Antes somava TODAS as compras de sempre (minhas + de
-       terceiros) e o "disponível" só encolhia — nunca voltava, porque o
-       app não sabe quando a fatura foi paga. Assim a fatura dos meses
-       passados sai sozinha no início de cada ciclo e o limite restaura
-       sem nenhuma confirmação do usuário. */
+    /* QUANTO DO LIMITE ESTÁ USADO (v1.28.0 — "Pago a fatura"):
+       · fatura que VENCEU ANTES de ativar a regra → fora (continua
+         liberando sozinho — nada trava, nada despenca);
+       · da ativação em diante → conta ATÉ ser marcada como paga (botão
+         ✅ na folha do cartão);
+       · marcada como paga → sai do cálculo e o limite volta.
+       A chave é o mês de VENCIMENTO (o mesmo rótulo "Fatura de {mês}"
+       da folha — v1.14.0), porque `t.date` das compras de cartão é o
+       próprio vencimento (regra da fatura). */
     cardUsed(cardId) {
-      const d = new Date();
-      const mk =
-        d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+      const desde = String(db.faturasPagasDesde || "").slice(0, 10);
+      const pagas = {};
+      (db.faturasPagas || []).forEach(function (f) {
+        if (f && f.cardId === cardId) pagas[f.mk] = true;
+      });
+      const conta = function (t) {
+        const data = String(t.date || "");
+        if (desde && data < desde) return false; /* fatura antiga: liberada */
+        return !pagas[data.slice(0, 7)];
+      };
       const mine = Store.data.transactions
-        .filter(
-          (t) => t.cardId === cardId && t.type === "out" && t.date.slice(0, 7) >= mk
-        )
+        .filter((t) => t.cardId === cardId && t.type === "out" && conta(t))
         .reduce((s, t) => s + t.amount, 0);
       const others = Store.data.third
-        .filter((t) => t.cardId === cardId && t.date.slice(0, 7) >= mk)
+        .filter((t) => t.cardId === cardId && conta(t))
         .reduce((s, t) => s + t.amount, 0);
       return mine + others;
+    },
+    /* v1.28.0 — a fatura deste mês está marcada como paga? */
+    faturaPaga(cardId, mk) {
+      return (db.faturasPagas || []).some(
+        (f) => f && f.cardId === cardId && f.mk === mk
+      );
+    },
+    /* v1.28.0 — marca/desmarca a fatura de um mês (e o limite acompanha) */
+    marcarFatura(cardId, mk, pago) {
+      if (!cardId || !mk) return false;
+      const l = (db.faturasPagas || []).filter(
+        (f) => !(f && f.cardId === cardId && f.mk === mk)
+      );
+      if (pago)
+        l.push({
+          cardId: cardId,
+          mk: mk,
+          pago_em: new Date().toISOString().slice(0, 10)
+        });
+      db.faturasPagas = l;
+      persist(); /* grava + agenda o envio (a nuvem leva junto) */
+      return true;
     },
     /* ---------- VALE (VR/VA) --------------------------------------------
        crédito que a empresa deposita no mês, o que já foi usado (minhas
@@ -3254,6 +3297,7 @@
       const c = (em && lista.find((x) => x && x.em === em)) || lista[0];
       if (!c || !c.dados) return false;
       db = c.dados;
+      migrate(); /* v1.28.0: cópia antiga não tem os campos novos */
       syncState = "idle";
       persist(); /* salva aqui e agenda o envio */
       return true;
@@ -3342,6 +3386,7 @@
     },
     startFresh() {
       db = seed();
+      migrate(); /* v1.28.0: o seed não tem os campos novos da migração */
       Store.save();
       return true;
     },

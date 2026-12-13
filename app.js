@@ -8,8 +8,8 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.27.0";
-  const BUILD_DATE = "10/12/2026"; /* data da publicação */
+  const APP_VERSION = "1.28.0";
+  const BUILD_DATE = "12/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -399,6 +399,60 @@
     );
   }
 
+  /* v1.28.0 — aviso na Home: fatura que já venceu e ainda não foi marcada
+     como paga (o limite continua travado nela até o✅) */
+  function faturasPendentesHtml() {
+    const hoje = today();
+    const mkAgora = hoje.slice(0, 7);
+    const desde = String(Store.data.faturasPagasDesde || "0000-00-00");
+    const itens = [];
+    Store.cards().forEach(function (c) {
+      if (Store.cardKind(c) !== "credito") return;
+      [mkAgora, addMonths(mkAgora, -1)].forEach(function (k) {
+        const diaDue = Math.min(Number(c.due) || 10, 28);
+        const p = k.split("-").map(Number);
+        const d = new Date(p[0], p[1] - 1, diaDue);
+        const iso =
+          d.getFullYear() +
+          "-" +
+          String(d.getMonth() + 1).padStart(2, "0") +
+          "-" +
+          String(d.getDate()).padStart(2, "0");
+        if (iso > hoje || iso < desde) return; /* futura ou regra antiga */
+        if (Store.faturaPaga(c.id, k)) return; /* marcada ✓ */
+        const inv = Store.cardInvoice(c.id, k);
+        if (!inv.total) return; /* sem fatura neste mês */
+        itens.push({ c: c, mk: k, total: inv.total, iso: iso });
+      });
+    });
+    if (!itens.length) return "";
+    return (
+      '<div class="card fat-alert">' +
+      '<div class="fat-t">⚠️ Fatura vencida sem marcar como paga</div>' +
+      itens
+        .map(function (x) {
+          return (
+            '<div class="fat-l"><span>' +
+            esc(x.c.name) +
+            " · " +
+            esc(monthLabel(x.mk)) +
+            "</span><b>" +
+            fmt(x.total) +
+            "</b></div>" +
+            '<div class="fat-d">venceu em ' +
+            x.iso.slice(8, 10) +
+            "/" +
+            x.iso.slice(5, 7) +
+            " — o limite segue travado até você marcar ✅</div>"
+          );
+        })
+        .join("") +
+      '<div style="height:8px"></div>' +
+      '<button class="btn ghost small" data-act="goto" data-route="cards">Marcar nas 💳 Cartões</button>' +
+      "</div>"
+    );
+  }
+
   function viewHome() {
     const mk = state.month;
     const list = Store.txOfMonth(mk);
@@ -475,6 +529,9 @@
 
       /* v1.24.0: o veredicto — dá para viver com o que entra? */
       compatHtml(mk) +
+
+      /* v1.28.0: fatura vencida que ainda não foi marcada como paga */
+      faturasPendentesHtml() +
 
       /* contas: saldo separado de cada uma (soma = caixa acima) */
       '<div class="sec-title">💰 Contas <button data-act="move">💸 transferir</button></div>' +
@@ -1211,6 +1268,47 @@
     );
   }
 
+  /* v1.28.0 — botão "✅ Pago a fatura": o limite só libera quando o
+     usuário confirma. Fatura que venceu ANTES de ativar a regra fica de
+     fora (continua liberando sozinho — nada trava de uma vez). */
+  function btnFaturaPaga(c, mk) {
+    const diaDue = Math.min(Number(c.due) || 10, 28);
+    const p = mk.split("-").map(Number);
+    const d = new Date(p[0], p[1] - 1, diaDue);
+    const iso =
+      d.getFullYear() +
+      "-" +
+      String(d.getMonth() + 1).padStart(2, "0") +
+      "-" +
+      String(d.getDate()).padStart(2, "0");
+    const hoje = today();
+    const desde = String(Store.data.faturasPagasDesde || "0000-00-00");
+    const ativa = iso >= desde;
+    const pago = Store.faturaPaga(c.id, mk);
+    let h =
+      '<button class="cc-btn" data-act="fatura-paga" data-id="' + c.id +
+      '" data-mk="' + mk + '">' +
+      (pago ? "↩ Desmarcar como paga" : "✅ Marcar como paga") +
+      "</button>";
+    if (pago) {
+      const f = (Store.data.faturasPagas || []).filter(
+        (x) => x && x.cardId === c.id && x.mk === mk
+      )[0];
+      h +=
+        '<div class="bar-lbl">✓ Paga em ' +
+        esc(f ? fullDate(f.pago_em) : "—") +
+        " · esse valor já liberou o limite</div>";
+    } else if (iso <= hoje && ativa) {
+      h +=
+        '<div class="bar-lbl" style="color:var(--warn)">⚠️ Venceu em ' +
+        iso.slice(8, 10) +
+        "/" +
+        iso.slice(5, 7) +
+        " e ainda não foi marcada — o limite segue travado nela</div>";
+    }
+    return h;
+  }
+
   function ccCard(c, mk, cur) {
     /* cor do cartão: usa a salva ou a padrão (protege dados antigos/importados) */
     const cor = /^#[0-9a-f]{6}$/i.test(c.color || "") ? c.color : CARD_COLORS[0];
@@ -1314,6 +1412,7 @@
         ? '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
           '<div class="bar-lbl">Limite usado ' + pct + "% · disponível " + fmt(available) + "</div>"
         : '<div class="bar-lbl">Sem limite cadastrado</div>') +
+      btnFaturaPaga(c, mk) +
       "</div>"
     );
   }
@@ -5097,6 +5196,21 @@
         note: (c.sub === "va" ? "VA" : "VR") + " · " + c.name + " — crédito de " + monthLabel(mk)
       });
       toast("↑ " + fmt(v.credito) + " lançados como crédito de " + monthLabel(mk));
+      render();
+    },
+
+    /* v1.28.0 — ✅ Pago a fatura: marca/desmarca e o limite acompanha */
+    "fatura-paga"(el) {
+      const c = Store.card(el.dataset.id);
+      if (!c) return;
+      const mk = el.dataset.mk || state.month;
+      const pago = Store.faturaPaga(c.id, mk);
+      Store.marcarFatura(c.id, mk, !pago);
+      toast(
+        !pago
+          ? "✅ Fatura de " + monthLabel(mk) + " marcada como paga — o limite voltou"
+          : "Fatura de " + monthLabel(mk) + " desmarcada — volta a contar no limite"
+      );
       render();
     },
 
