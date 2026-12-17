@@ -36,23 +36,26 @@ jobs:
           SUPABASE_KEY: sb_publishable_8VkpuzRmYk4Z2ifHJN1vvA_xv8VHk3-
         run: |
           set -euo pipefail
+          # Tabelas que o anon LÊ (testadas: todas devolvem 200).
+          # user_data ficou de fora: ela não tem GRANT para anon
+          # (401 permission denied) — o app sempre lê autenticado.
           falhou=0
-          for t in pares user_data; do
+          for t in pares gastos_par pedidos_par; do
             code=$(curl -sS -o /dev/null -w "%{http_code}" \
               --max-time 30 \
               -H "apikey: ${SUPABASE_KEY}" \
               -H "Authorization: Bearer ${SUPABASE_KEY}" \
-              "${SUPABASE_URL}/rest/v1/${t}?select=id&limit=1" || echo 000)
+              "${SUPABASE_URL}/rest/v1/${t}?limit=1" || echo 000)
             echo "${t} -> HTTP ${code}"
-            #2xx/3xx/4xx = o banco respondeu (conta como atividade);
-            # 5xx ou000 (sem resposta) = falhou de verdade
+            # o banco tem que responder 2xx; qualquer outra coisa é
+            # sinal de problema (projeto pausado, chave trocada…)
             case "${code}" in
-              2*|3*|4*) ;;
+              2*) ;;
               *) falhou=1 ;;
             esac
           done
           if [ "${falhou}" -ne 0 ]; then
-            echo "::error::Supabase não respondeu — confira o projeto."
+            echo "::error::Supabase não respondeu 2xx — confira o projeto (pausado?)."
             exit 1
           fi
           echo "Banco acordado ✓"
