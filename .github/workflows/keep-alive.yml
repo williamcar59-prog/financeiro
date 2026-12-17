@@ -1,0 +1,58 @@
+# =====================================================================
+# keep-alive — mantém o Supabase (plano Free) ATIVO
+# ---------------------------------------------------------------------
+# O plano Free PAUSA o projeto depois de ~7 dias com pouca atividade no
+# banco (e-mail de aviso ~1 semana antes). Conta como atividade abrir o
+# painel do Supabase ou o app fazer requisições de verdade — e o app só
+# toca no banco quando alguém o abre. Este workflow bate no banco 2x
+# por dia para isso nunca acontecer, mesmo sem ninguém usando.
+#
+# A chave aqui é a PUBLICÁVEL (sb_publishable_...) — a MESMA que já
+# mora no store.js do app (feita para ir dentro do navegador). Não é
+# segredo e não expõe nada novo: os dados ficam protegidos pelo RLS.
+#
+# ARMADILHA: o GitHub desliga schedules de repositório público sem
+# atividade por 60 dias. Se isso acontecer, qualquer push/commit no
+# repo reativa (ou clique em "Run workflow" em Actions).
+# =====================================================================
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "0 9 * * *"    # 09:00 UTC = 06:00 (BRT)
+    - cron: "0 21 * * *"   # 21:00 UTC = 18:00 (BRT)
+  workflow_dispatch:       # botão "Run workflow" no GitHub
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acorda o banco (REST)
+        env:
+          SUPABASE_URL: https://cfftreeptmhenbfylafo.supabase.co
+          SUPABASE_KEY: sb_publishable_8VkpuzRmYk4Z2ifHJN1vvA_xv8VHk3-
+        run: |
+          set -euo pipefail
+          falhou=0
+          for t in pares user_data; do
+            code=$(curl -sS -o /dev/null -w "%{http_code}" \
+              --max-time 30 \
+              -H "apikey: ${SUPABASE_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_KEY}" \
+              "${SUPABASE_URL}/rest/v1/${t}?select=id&limit=1" || echo 000)
+            echo "${t} -> HTTP ${code}"
+            #2xx/3xx/4xx = o banco respondeu (conta como atividade);
+            # 5xx ou000 (sem resposta) = falhou de verdade
+            case "${code}" in
+              2*|3*|4*) ;;
+              *) falhou=1 ;;
+            esac
+          done
+          if [ "${falhou}" -ne 0 ]; then
+            echo "::error::Supabase não respondeu — confira o projeto."
+            exit 1
+          fi
+          echo "Banco acordado ✓"
