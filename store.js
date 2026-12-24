@@ -1330,6 +1330,24 @@
     monthOutReal(mk) {
       return Store.sumOut(Store.txOfMonth(mk));
     },
+    /* v1.30.0 — média MENSAL de entradas, saídas e sobra nos últimos3
+       meses (inclui o mês atual). É a base da 📊 Compatibilidade e do
+       🧭 simulador de compra — fonte única para as duas telas. */
+    medias3(mk) {
+      let inc = 0,
+        out = 0;
+      for (let i = 0; i < 3; i++) {
+        const k = Store.addMesesISO(mk + "-01", -i).slice(0, 7);
+        const l = Store.txOfMonth(k);
+        inc += Store.sumIn(l);
+        out += Store.sumOut(l);
+      }
+      return {
+        inc: Math.round(inc / 3),
+        out: Math.round(out / 3),
+        sobra: Math.round((inc - out) / 3)
+      };
+    },
 
     /* ---------- ORÇAMENTO (limite por categoria no mês) ---------- */
     budgets() {

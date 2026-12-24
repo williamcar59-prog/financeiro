@@ -8,8 +8,8 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.29.0";
-  const BUILD_DATE = "13/12/2026"; /* data da publicação */
+  const APP_VERSION = "1.30.0";
+  const BUILD_DATE = "24/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
   const $ = (s, r) => (r || document).querySelector(s);
@@ -488,6 +488,14 @@
         '<button class="btn ghost" data-act="settings">💰 Definir meu dinheiro (contas)</button>' +
         '<div style="height:10px"></div>' +
         '<button class="btn ghost" data-act="new-card">Cadastrar cartão</button>' +
+        /* v1.30.0 — o simulador também aparece para quem ainda não
+           registrou nada (a análise usa o que você digitar) */
+        '<div style="height:10px"></div>' +
+        '<button class="sim-open" type="button" data-act="simular">' +
+        '<span class="sim-ico" aria-hidden="true">🧭</span>' +
+        "<span><b>Simular uma compra</b>" +
+        "<small>valor, parcelas e se cabe no seu orçamento</small></span>" +
+        "</button>" +
         "</div>"
       );
     }
@@ -530,6 +538,13 @@
 
       /* v1.24.0: o veredicto — dá para viver com o que entra? */
       compatHtml(mk) +
+
+      /* v1.30.0 — 🧭 simulador: dá para comprar ANTES de comprar? */
+      '<button class="sim-open" type="button" data-act="simular">' +
+      '<span class="sim-ico" aria-hidden="true">🧭</span>' +
+      "<span><b>Simular uma compra</b>" +
+      "<small>valor, parcelas e se cabe no seu orçamento</small></span>" +
+      "</button>" +
 
       /* v1.28.0: fatura vencida que ainda não foi marcada como paga */
       faturasPendentesHtml() +
@@ -583,14 +598,9 @@
     const out = Store.sumOut(l);
     if (!inc && !out) return "";
     const dif = inc - out;
-    let mIn = 0,
-      mOut = 0;
-    [mk, addMonths(mk, -1), addMonths(mk, -2)].forEach((k) => {
-      const x = Store.txOfMonth(k);
-      mIn += Store.sumIn(x);
-      mOut += Store.sumOut(x);
-    });
-    const mDif = Math.round((mIn - mOut) / 3);
+    /* v1.30.0 — média de3 meses virou fonte única no store (a mesma
+       que o 🧭 simulador usa) */
+    const mDif = Store.medias3(mk).sobra;
     const ok = dif >= 0;
     return (
       '<div class="card compat ' + (ok ? "ok" : "warn") + '">' +
@@ -609,6 +619,233 @@
       fmt(Math.abs(mDif)) +
       "/mês</div>" +
       "</div>"
+    );
+  }
+
+  /* =====================================================================
+     v1.30.0 — 🧭 SIMULADOR DE COMPRA (só análise · NADA é gravado)
+     "Dá para comprar?" antes de efetuar: a parcela mês a mês com a
+     sobra que o USUÁRIO digita (renda fixa) menos o gasto MÉDIO real
+     dele (últimos3 meses), o CAIXA para o à vista e o LIMITE para o
+     cartão. Nada disso escreve em transactions/third/cards.
+     ===================================================================== */
+  function simularCompra(v) {
+    const hoje = today();
+    const mkAgora = hoje.slice(0, 7);
+    const med = Store.medias3(mkAgora);
+    const renda = Math.max(0, Math.round(v.renda || 0));
+    const valor = Math.max(0, Math.round(v.valor || 0));
+    const gastoMed = med.out;
+    const sobra = renda - gastoMed;
+    const cartao = v.cartaoId ? Store.card(v.cartaoId) : null;
+    /* TRUE = tem cartão de crédito (aí sim existe parcelamento) */
+    const temCartao = !!cartao && Store.cardKind(cartao) === "credito";
+
+    /* parcelas só existem no cartão de crédito — sem cartão é à vista */
+    const n = temCartao ? Math.max(1, Math.min(60, Math.round(v.parc || 1))) : 1;
+    const valores = parcelaValores(valor, n, "total");
+    const lista = Array.isArray(valores) ? valores : [valor];
+
+    /* mês da1ª parcela: no cartão cai no VENCIMENTO da fatura (v1.25) */
+    let mk0 = mkAgora;
+    if (temCartao) {
+      const ciclo = Store.cicloFatura(cartao.id, hoje);
+      if (ciclo && ciclo.vence) mk0 = ciclo.vence.slice(0, 7);
+    }
+
+    /* FLUXO: mês a mês — acumula a sobra e tira cada parcela */
+    const linha = [];
+    let acum = 0,
+      aperto = null,
+      pior = null;
+    for (let i = 0; i < n; i++) {
+      const k = addMonths(mk0, i);
+      acum += sobra - lista[i];
+      linha.push({ mk: k, acum: acum });
+      if (!pior || acum < pior.acum) pior = { mk: k, acum: acum };
+      if (acum < 0 && !aperto) aperto = { mk: k, falta: -acum };
+    }
+
+    /* CAIXA (à vista) e LIMITE (cartão) */
+    const caixa = Store.caixaDisponivel(mkAgora);
+    const caixaSobra = caixa - valor;
+    let limite = null;
+    if (temCartao && cartao.limit > 0) {
+      const usado = Store.cardUsed(cartao.id);
+      const disp = Math.max(0, cartao.limit - usado);
+      limite = { total: cartao.limit, usado: usado, disp: disp, cabe: valor <= disp };
+    }
+    /* quanto tempo levaria juntar o que falta (à vista) */
+    const juntar = caixaSobra < 0 && sobra > 0 ? Math.ceil(-caixaSobra / sobra) : null;
+
+    return {
+      hoje: hoje, mkAgora: mkAgora, med: med, gastoMed: gastoMed, renda: renda,
+      valor: valor, sobra: sobra, temCartao: temCartao, cartao: cartao,
+      n: n, lista: lista, parcela: lista[0], mk0: mk0, linha: linha,
+      acum: acum, aperto: aperto, pior: pior, caixa: caixa,
+      caixaSobra: caixaSobra, juntar: juntar, limite: limite,
+      temHistorico: med.inc > 0 || med.out > 0
+    };
+  }
+
+  /* o veredicto, em uma frase (o resto é detalhe na lista) */
+  function simuladorVeredito(r) {
+    /* SEM cartão: o que manda é o caixa (o dinheiro sai agora) */
+    if (!r.temCartao) {
+      if (r.caixaSobra >= 0)
+        return { tipo: "ok", titulo: "✅ DÁ PARA PAGAR À VISTA" };
+      if (r.sobra > 0)
+        return {
+          tipo: "ruim",
+          titulo: "❌ FALTA DINHEIRO AGORA",
+          nota: "falta " + fmt(-r.caixaSobra) + " · com a sobra de " +
+            fmt(r.sobra) + "/mês você junta em " + r.juntar + " mês(es)"
+        };
+      return {
+        tipo: "ruim",
+        titulo: "❌ FALTA DINHEIRO AGORA",
+        nota: "falta " + fmt(-r.caixaSobra) + " e sua sobra média está zerada"
+      };
+    }
+    /* NO cartão: limite + se as parcelas cabem na sobra */
+    if (r.limite && !r.limite.cabe)
+      return {
+        tipo: "ruim",
+        titulo: "❌ NÃO CABE NO LIMITE",
+        nota: "valor " + fmt(r.valor) + " × disponível " + fmt(r.limite.disp)
+      };
+    if (r.aperto && r.acum < 0)
+      return {
+        tipo: "ruim",
+        titulo: "❌ NÃO FECHA",
+        nota: "mesmo no fim das " + r.n + " parcelas faltam " + fmt(-r.acum)
+      };
+    if (r.aperto)
+      return {
+        tipo: "aviso",
+        titulo: "⚠️ APERTADO EM " + monthLabel(r.aperto.mk).toUpperCase(),
+        nota: "naquele mês faltam " + fmt(r.aperto.falta) +
+          " — mas recupera no fim (sobra acumulada " + fmt(r.acum) + ")"
+      };
+    /* nunca fica negativo, mas a sobra é fina: sobra − parcela < parcela
+       quer dizer que no pior mês sobra MENOS que uma parcela — sem
+       margem para imprevisto (com sobra constante este é o caso
+       "apertado" possível) */
+    if (r.pior.acum < r.parcela)
+      return {
+        tipo: "aviso",
+        titulo: "⚠️ APERTADO",
+        nota: "dá, mas no pior mês sobram só " + fmt(r.pior.acum) +
+          " — menos que uma parcela (" + fmt(r.parcela) + ")"
+      };
+    return { tipo: "ok", titulo: "✅ DÁ PARA PAGAR" };
+  }
+
+  /* o HTML do resultado (vivo: recalcula a cada tecla) */
+  function simuladorHtml(r) {
+    if (!r || !r.valor)
+      return '<div class="sim-dica">Digite o valor para ver se dá para pagar.</div>';
+    const v = simuladorVeredito(r);
+    const linhas = [];
+    linhas.push(
+      (r.temCartao
+        ? "Parcela <b>" + fmt(r.parcela) + "</b> × " + r.n +
+          " · primeira em <b>" + esc(monthLabel(r.mk0)) + "</b>"
+        : "Parcela <b>" + fmt(r.parcela) + "</b> · pagamento único") +
+      (r.n > 1 ? " · última " + fmt(r.lista[r.lista.length - 1]) : "")
+    );
+    linhas.push(
+      "Renda digitada " + fmt(r.renda) + " − gasto médio " + fmt(r.gastoMed) +
+      " = <b>sobra " + fmt(r.sobra) + "/mês</b>"
+    );
+    if (!r.temHistorico)
+      linhas.push("⚠️ sem histórico de gastos — confira se a sobra faz sentido");
+    if (!r.temCartao) {
+      linhas.push(
+        "Caixa agora " + fmt(r.caixa) + " → " +
+        (r.caixaSobra >= 0
+          ? "<b>sobra " + fmt(r.caixaSobra) + "</b>"
+          : "<b>falta " + fmt(-r.caixaSobra) + "</b>")
+      );
+      if (r.sobra > 0 && r.acum >= 0)
+        linhas.push("Sobra acumulada no fim: " + fmt(r.acum));
+    } else {
+      linhas.push(
+        "Pior mês: <b>" + esc(monthLabel(r.pior.mk)) + "</b> com " +
+        fmt(r.pior.acum) + " acumulado"
+      );
+      if (r.limite)
+        linhas.push(
+          "Limite " + fmt(r.limite.total) + " · usado " + fmt(r.limite.usado) +
+          " · <b>disponível " + fmt(r.limite.disp) + "</b>"
+        );
+    }
+    return (
+      '<div class="sim-res">' +
+      '<div class="sim-ver ' + v.tipo + '">' + esc(v.titulo) + "</div>" +
+      (v.nota ? '<div class="sim-nota">' + esc(v.nota) + "</div>" : "") +
+      '<ul class="sim-list">' +
+      linhas.map((x) => "<li>" + x + "</li>").join("") +
+      "</ul>" +
+      "</div>"
+    );
+  }
+
+  /* a folha — os campos vivem num form e o resultado recalcula sozinho */
+  function simuladorSheet() {
+    const mk = today().slice(0, 7);
+    const med = Store.medias3(mk);
+    const cards = Store.cards().filter((c) => Store.cardKind(c) === "credito");
+    const opts =
+      '<option value="">💰 À vista do caixa</option>' +
+      cards
+        .map((c) => '<option value="' + c.id + '">' + esc(cardLabel(c)) + "</option>")
+        .join("");
+    openSheet(
+      "<h2>🧭 Simular uma compra</h2>" +
+      '<p class="sheet-intro">Veja se cabe no seu orçamento <b>antes</b> de comprar. ' +
+      "<b>Nada é gravado</b> — é só uma análise.</p>" +
+      '<form data-form="simulador">' +
+      '<div class="row2">' +
+      '<div class="field"><label>Valor total</label><div class="amount-wrap"><span class="cur">R$</span>' +
+      '<input name="valor" inputmode="decimal" placeholder="0,00"></div></div>' +
+      '<div class="field" id="simParcField" hidden><label>Parcelas</label>' +
+      '<input name="parc" type="number" min="1" max="60" value="1"></div>' +
+      "</div>" +
+      '<div class="field"><label>Pagar com</label><select name="cartao">' + opts + "</select>" +
+      '<div class="hint">Sem cartão = à vista do caixa (sem parcelamento).</div></div>' +
+      '<div class="field"><label>Quanto entra por mês</label><div class="amount-wrap"><span class="cur">R$</span>' +
+      '<input name="renda" inputmode="decimal" placeholder="0,00" value="' +
+      (med.inc ? (med.inc / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "") +
+      '"></div><div class="hint">Sua renda fixa. Os gastos vêm do seu histórico (média dos últimos 3 meses).</div></div>' +
+      '<div id="simRes"></div>' +
+      '<div class="form-actions"><button class="btn ghost" type="button" data-act="close-modal">Fechar</button></div>' +
+      "</form>"
+    );
+    const f = $('#modal-root form[data-form="simulador"]');
+    if (f) {
+      f.addEventListener("input", function () { syncSimulador(f); });
+      f.addEventListener("change", function () { syncSimulador(f); });
+      syncSimulador(f);
+    }
+  }
+
+  function syncSimulador(form) {
+    if (!form) return;
+    const campo = (nome) => form.querySelector('[name="' + nome + '"]');
+    const valor = parseMoney(campo("valor") ? campo("valor").value : "");
+    const parc = Number(campo("parc") ? campo("parc").value : 1) || 1;
+    const cartaoId = campo("cartao") ? campo("cartao").value : "";
+    const renda = parseMoney(campo("renda") ? campo("renda").value : "");
+    const c = cartaoId ? Store.card(cartaoId) : null;
+    const noCredito = !!c && Store.cardKind(c) === "credito";
+    /* parcelas só no crédito — some o campo quando é à vista */
+    const pf = $("#simParcField", form);
+    if (pf) pf.hidden = !noCredito;
+    const res = $("#simRes", form);
+    if (!res) return;
+    res.innerHTML = simuladorHtml(
+      simularCompra({ valor: valor, parc: parc, cartaoId: noCredito ? cartaoId : "", renda: renda })
     );
   }
 
@@ -5396,6 +5633,11 @@
         "Marcar todos"
       );
     },
+    /* v1.30.0 — 🧭 simulador de compra (só análise, não grava nada) */
+    "simular"() {
+      simuladorSheet();
+    },
+
     /* v1.16.0 — trocar para a visão "💸 Devo" (aviso no topo do Terceiros) */
     "td-devo-view"() {
       state.thirdView = "devo";

@@ -125,6 +125,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem). **v1.22.0 põe cada gasto na sua aba** (engrenagem ⚙️ só status) **e a CONTA DIVIDIDA com a pessoa vinculada sincroniza sozinha**; **v1.22.2 garante que os lançamentos NÃO se misturam** (os seus só nos seus, os dela só nos dela) |
 | 🛵 iFood | **A sexta aba da barra**: os pedidos de comida de vocês dois num lugar só. **Total do mês, metade de cada e o saldo**. **＋ Novo pedido** com valor, data, **cartão** e **"Dividido com"** (já vem com o nome do vínculo) → vira lançamento com a categoria **🛵 iFood** — **quem criou leva o valor cheio, o outro aparelho recebe a metade** (**v1.26.0**), e com cartão **cai no vencimento** igual aos lançamentos. A aba **lê da nuvem** (totais batem nos dois aparelhos) e mostra o **resumo 🛵 iFood** (sua metade) no **seu 👥 Terceiros** e nos **🧾 Lançamentos dela** |
 | 🛡️ Reserva + 📊 Compatibilidade | **Marque 🛡️ as contas de emergência** (cofrinho, poupança) em Ajustes → 💰 Contas: elas ficam **fora do Disponível** da Home (que mostra *"🛡️ Reserva R$ X · total R$ Y"*), e transferir para elas **tira do disponível**. Embaixo do Caixa, o cartão **📊 Compatibilidade** diz se **dá para viver com o que entra**: ✅ sobrou / ⚠️ gastou a mais, com o mês e a **média de 3 meses** — **v1.24.0** |
+| 🧭 Simulador de compra | **Antes de comprar**, veja se cabe: botão na Home (embaixo da Compatibilidade) → valor, parcelas, **pagar com** (à vista ou cartão) e **sua renda fixa** — os gastos vêm do **histórico (média de 3 meses)**. Resposta **ao vivo**: ✅ dá / ⚠️ apertado / ❌ não fecha, com a **1ª parcela no vencimento da fatura**, o **pior mês**, o **caixa** (à vista) e o **limite** (cartão). **Nada é gravado** — **v1.30.0** |
 | 🔍 Cópias de segurança | **Comparar e recuperar**: ⚙️ Ajustes lista as **cópias automáticas** (até 3, datadas) e o **🔍 Conferir** mostra **o que só a cópia tem** — o **➕ Recuperar só o que falta** devolve os itens ausentes **sem apagar nada** do que já está lá. Aviso de conflito agora detecta quando **a nuvem tem menos lançamentos** que o aparelho — **v1.24.1** |
 | 📊 Relatórios | Gráfico de 6 meses, ranking de categorias, médias, **filtro por categoria (com detalhe mês a mês)** e **⚖️ comparação de dois meses lado a lado** |
 | 🎯 Orçamento | **Limite por categoria no mês** (ex.: R$ 800 no mercado) com barra de progresso e **aviso quando chega perto ou estoura** |
@@ -1049,6 +1050,36 @@ Logo abaixo do Caixa aparece o veredicto:
 - Verde quando **entrou mais do que saiu**, vermelho quando não;
 - Mostra o **mês atual** e a **média dos últimos 3 meses**;
 - Só aparece se houver lançamento no mês (sem dado, sem veredicto).
+
+### 🧭 Simular uma compra (v1.30.0)
+
+Antes de comprar a impressora 3D (ou qualquer coisa), veja se **cabe no
+seu orçamento** — sem tocar nos seus dados:
+
+- **Onde:** botão **"🧭 Simular uma compra"** na Home, logo embaixo do
+  cartão 📊 Compatibilidade (e também no estado vazio, para quem ainda
+  não registrou nada);
+- **Você digita:** valor total · número de parcelas · **pagar com**
+  (💰 à vista do caixa ou um cartão de crédito) · **quanto entra por
+  mês** (sua renda fixa, vem preenchido com a média das suas entradas);
+- **Os gastos ele pega do seu histórico** — média dos **últimos 3 meses**
+  (a mesma base da Compatibilidade) — e mostra a conta na hora:
+  *"Renda digitada R$ 4.000 − gasto médio R$ 2.000 = sobra R$ 2.000/mês"*;
+- **O resultado é ao vivo** (recalcula a cada tecla):
+
+| Cenário | O que ele analisa |
+|---|---|
+| **À vista do caixa** | `caixa atual − valor` → ✅ sobra / ❌ *"falta R$ X · com a sobra de R$ Y/mês você junta em N meses"* |
+| **No cartão** | parcela mês a mês (a **1ª cai no vencimento da fatura**) → ✅ cabe / ⚠️ **apertado** (no pior mês sobra menos que uma parcela) / ❌ **não fecha** (falta no fim) — e o **limite**: valor × disponível |
+| **Sem histórico** | avisa para conferir se a sobra faz sentido |
+
+> **Nada é gravado** — não cria lançamento, não entra em Relatórios e não
+> aparece em mais lugar nenhum. É só uma análise; quando decidir, você
+> lança normalmente.
+
+> 🔎 Para conferir: Home → **🧭 Simular uma compra** → valor R$ 2.500 ·
+> 10× · cartão · renda R$ 4.000 → veja a parcela, o mês da 1ª e o
+> veredicto mudarem sozinhos enquanto você digita.
 
 ### 🔍 Cópias de segurança: comparar e recuperar (v1.24.1)
 
