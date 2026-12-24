@@ -115,7 +115,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | Recurso | Descrição |
 |---|---|
 | 🏠 Painel | **Caixa acumulado** (saldo que veio do mês anterior + mês atual), entradas × saídas, faturas, a receber, **comparativo com o mês anterior (gastei X% a mais/a menos)** |
-| 💰 Contas | **Saldo separado por conta** (Conta, Cofrinho, Dinheiro...) + 💸 transferência e 📈 rendimento — a soma das contas é o Caixa do Painel |
+| 💰 Contas | **Saldo separado por conta** (Conta, Cofrinho, Dinheiro...) + 💸 transferência e 📈 **rendimento pelo total** (**v1.34.0**: digita o total do banco e o app calcula a diferença — direto no lançamento ou no 💸 movimentar) — a soma das contas é o Caixa do Painel |
 | 🧾 Lançamentos | Entrada/saída, categorias, contas, filtro por mês e por tipo, **🔎 filtro por cartão (v1.21)**, **🔍 busca em todos os meses**, **agrupar por dia 📅 ou por categoria 🏷️ (com total)** |
 | 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas — e o botão **✅ Marcar fatura como paga** (**v1.28.0**): marca, o limite volta na hora; sem marcar, a fatura segue travando (com aviso ⚠️ na Home). **‹ ›** para ver os meses anteriores, onde as faturas antigas aparecem **✓ pagas** (**v1.28.1**). **Toque no cartão** → **📋 a fatura do mês** com **meus lançamentos + gastos de terceiros**, ✔ por linha (o mesmo do "Conferir com o extrato") e o campo **Fatura real** para bater a diferença (**v1.32.0**) — com **detector de duplicados** (aviso + 🗑 com desfazer, **v1.33.0**) |
 | 🔢 Parcelamento | Compra parcelada vira um lançamento por mês (1/3, 2/3...) — o seletor **Valor total / Valor da parcela** divide o preço para você, e o campo **"Já paguei"** cria só as parcelas restantes, rotuladas **4/12 … 12/12** |
@@ -248,6 +248,26 @@ Painel → **💰 Contas → 💸 transferir** abre a folha com dois modos:
   (aparece a última movimentação embaixo das contas);
 - **📈 Rendimento** — cria uma **entrada** na categoria 📈 Rendimentos: o saldo da
   conta **e** o Caixa sobem juntos. É como registrar quanto o cofrinho rendeu.
+  **Desde a v1.34.0 ele calcula sozinho:** o modal mostra o **"Saldo no app
+  agora"** e você digita o **"Total no banco"** → a diferença vira o valor da
+  entrada (você não faz conta). Se o total vier **menor** que o saldo, ele avisa
+  (é saída/transferência, não rendimento).
+
+### 📈 Rendimento pelo total direto no lançamento (v1.34.0)
+
+No **novo lançamento**, escolhendo **↑ Entrada** e destino = **uma conta**
+(ex.: Cofrinho), abre o bloco **"📈 Rendimento pelo total"**:
+
+- mostra o **Saldo no app agora** (o "último total informado" — é o próprio
+  saldo, não há o que guardar);
+- você digita o **Total no banco** → o app calcula e **preenche o valor** com a
+  diferença (**📈 Rendimento: R$ 12,15**) e sugere a categoria **Rendimentos**;
+- se o total for **menor** que o saldo → avisa *"está MENOR que o saldo — se
+  você sacou, use 💸 Transferir ou ↑ Saída"* e não preenche nada.
+
+> 💡 **Por que é o mais preciso:** o total do banco é a verdade (absorve taxa,
+> IR e arredondamento). Digitar o rendimento "chutado" (como era antes) é conta
+> manual, e conta fixa de rendimento é estimativa — o rendimento varia mês a mês.
 
 ### 💳 Cartão: de qual conta sai o dinheiro
 

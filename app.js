@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.33.0";
+  const APP_VERSION = "1.34.0";
   const BUILD_DATE = "24/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -3674,6 +3674,15 @@
       catOptions(type, t ? t.catId : null) +
       "</select></div>" +
       '<div class="field"><label>Pago com</label><select name="dest" id="destSel">' + destOpts + "</select></div>" +
+      /* v1.34.0 — ↑ Entrada em CONTA: rendimento pelo total (você digita
+         o saldo do banco e o app calcula a diferença sozinho) */
+      '<div class="rd-box" id="rdAtalho" hidden>' +
+      '<div class="rd-t">📈 Rendimento pelo total</div>' +
+      '<div class="rd-saldo" id="txRdSaldo"></div>' +
+      '<div class="field"><label>Total no banco</label><div class="amount-wrap"><span class="cur">R$</span>' +
+      '<input name="rdtotal" inputmode="decimal" placeholder="0,00"></div></div>' +
+      '<div id="txRdPrev"></div>' +
+      "</div>" +
       parcelasRow +
       '<div class="row2">' +
       '<div class="field"><label>Data</label><input type="date" name="date" value="' + (t ? t.date : today()) + '"></div>' +
@@ -3691,6 +3700,9 @@
       "</div></form>"
     );
     setTimeout(syncDest, 0);
+    /* v1.34.0 — o bloco de rendimento acompanha os campos desde a abertura */
+    const fTx = $('#modal-root form[data-form="tx"]');
+    if (fTx) syncRdAtalho(fTx);
   }
 
   function catOptions(kind, selected) {
@@ -4218,6 +4230,49 @@
   }
 
   /* =====================================================================
+     v1.34.0 — RENDIMENTO PELO TOTAL (a ideia do usuário): o "último
+     total informado" é o PRÓPRIO saldo da conta (não há o que guardar);
+     você digita o total do banco e o app calcula a diferença.
+     ===================================================================== */
+  function calcRendimento(accId, total) {
+    const saldo = accId ? Store.accBalanceAt(accId, monthKey(today())) : 0;
+    if (!(total > 0)) return { saldo: saldo, estado: "vazio" };
+    if (total === saldo) return { saldo: saldo, estado: "igual" };
+    if (total < saldo) return { saldo: saldo, menor: saldo - total, estado: "menor" };
+    return { saldo: saldo, dif: total - saldo, estado: "ok" };
+  }
+  function rdSaldoHtml(saldo) {
+    return 'Saldo no app agora: <b>' + fmt(saldo) + "</b>";
+  }
+  function rdPrevHtml(r) {
+    if (r.estado === "vazio")
+      return '<div class="rd-hint">Digite o total que está no banco — o app calcula o rendimento.</div>';
+    if (r.estado === "igual")
+      return '<div class="rd-prev igual">Igual ao saldo — nada a registrar.</div>';
+    if (r.estado === "menor")
+      return '<div class="rd-prev ruim">⚠️ Está ' + fmt(r.menor) +
+        " MENOR que o saldo — se você sacou, use 💸 Transferir ou ↑ Saída.</div>";
+    return '<div class="rd-prev ok">📈 Rendimento: <b>' + fmt(r.dif) + "</b></div>";
+  }
+  /* preenche o valor com a diferença sem pisar no que a pessoa digitou */
+  function rdAplicaValor(inp, dif) {
+    if (!inp) return;
+    const digitado = String(inp.value || "").trim();
+    const meu = String(inp.dataset.rdvalor || "");
+    if (digitado && digitado !== meu) return; /* editou na mão: respeita */
+    inp.value = (dif / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 });
+    inp.dataset.rdvalor = inp.value;
+  }
+  function rdLimpaValor(inp) {
+    if (!inp) return;
+    const meu = String(inp.dataset.rdvalor || "");
+    if (meu && String(inp.value || "").trim() === meu) {
+      inp.value = "";
+      delete inp.dataset.rdvalor;
+    }
+  }
+
+  /* =====================================================================
      MODAIS: MOVIMENTAR ENTRE CONTAS (transferência / rendimento)
      ===================================================================== */
   function moveSheet() {
@@ -4249,6 +4304,14 @@
       '<div id="blocoRd" hidden>' +
       '<div class="field"><label>Entrou em</label><select name="acc">' + opt(banco) + "</select></div>" +
       '<div class="field"><label>Descrição</label><input name="note" value="Rendimento"></div>' +
+      /* v1.34.0 — rendimento pelo TOTAL: mostra o saldo e calcula sozinho */
+      '<div class="rd-box">' +
+      '<div class="rd-saldo" id="rdSaldo"></div>' +
+      '<div class="field"><label>Total no banco (opcional)</label><div class="amount-wrap"><span class="cur">R$</span>' +
+      '<input name="total" inputmode="decimal" placeholder="0,00"></div>' +
+      '<div class="hint">Digite o total atual da conta: o app calcula o rendimento para você.</div></div>' +
+      '<div id="rdPrev"></div>' +
+      "</div>" +
       "</div>" +
       '<div class="row2">' +
       '<div class="field"><label>Valor</label><div class="amount-wrap"><span class="cur">R$</span>' +
@@ -4270,6 +4333,62 @@
     const rd = form.querySelector("#blocoRd");
     if (tr) tr.hidden = m !== "tr";
     if (rd) rd.hidden = m !== "rd";
+  }
+
+  /* v1.34.0 — modo 📈: saldo × total do banco → diferença na hora */
+  function syncRendimento(form) {
+    if (!form || form.dataset.form !== "move") return;
+    const modo = form.querySelector("[name=modo]:checked");
+    if (!modo || modo.value !== "rd") return;
+    const accSel = form.querySelector('[name="acc"]');
+    const accId = accSel ? accSel.value : "";
+    const inpTotal = form.querySelector('[name="total"]');
+    const total = inpTotal ? parseMoney(inpTotal.value) : 0;
+    const r = calcRendimento(accId, total);
+    const sal = $("#rdSaldo");
+    if (sal) sal.innerHTML = rdSaldoHtml(r.saldo);
+    const prev = $("#rdPrev");
+    if (prev) prev.innerHTML = rdPrevHtml(r);
+    const inpValor = form.querySelector('[name="amount"]');
+    if (r.estado === "ok") rdAplicaValor(inpValor, r.dif);
+    else if (r.estado !== "vazio") rdLimpaValor(inpValor);
+  }
+
+  /* v1.34.0 — no LANÇAMENTO: ↑ Entrada com destino = CONTA mostra o
+     bloco "saldo × total do banco" e preenche o valor com a diferença */
+  function syncRdAtalho(form) {
+    if (!form || form.dataset.form !== "tx") return;
+    const box = $("#rdAtalho", form);
+    if (!box) return;
+    const tipo = form.querySelector('[name="type"]:checked');
+    const entrada = !tipo || tipo.value === "in";
+    const dest = form.dest ? String(form.dest.value || "") : "";
+    const accId = dest.indexOf("acc:") === 0 ? dest.slice(4) : "";
+    const mostrar = entrada && !!accId;
+    box.hidden = !mostrar;
+    const inpValor = form.querySelector('[name="amount"]');
+    if (!mostrar) {
+      rdLimpaValor(inpValor);
+      return;
+    }
+    const inpTotal = form.querySelector('[name="rdtotal"]');
+    const total = inpTotal ? parseMoney(inpTotal.value) : 0;
+    const r = calcRendimento(accId, total);
+    const sal = $("#txRdSaldo", form);
+    if (sal) sal.innerHTML = rdSaldoHtml(r.saldo);
+    const prev = $("#txRdPrev", form);
+    if (prev) prev.innerHTML = rdPrevHtml(r);
+    if (r.estado === "ok") {
+      rdAplicaValor(inpValor, r.dif);
+      /* rendimento não é salário: sugere a categoria certa */
+      const cat = form.querySelector('[name="catId"]');
+      if (cat && !form.dataset.rdcat) {
+        cat.value = "in_invest";
+        form.dataset.rdcat = "1";
+      }
+    } else if (r.estado !== "vazio") {
+      rdLimpaValor(inpValor);
+    }
   }
 
   function pinSheet(trocando) {
@@ -6150,6 +6269,9 @@
     if (e.target.name === "kind" && e.target.form && e.target.form.dataset.form === "card")
       syncCardForm(e.target.form);
     if (e.target.name === "modo") syncMove(e.target.closest("form"));
+    /* v1.34.0 — rendimento pelo total acompanha conta/tipo/destino */
+    syncRendimento(e.target.closest("form"));
+    syncRdAtalho(e.target.closest("form"));
     /* menu de visão da tela de Terceiros (mês · resumo geral · pessoa) */
     if (e.target.name === "tdview") {
       state.thirdView = e.target.value;
@@ -6228,6 +6350,9 @@
         try { inp.setSelectionRange(v.length, v.length); } catch (err) {}
       }
     }
+    /* v1.34.0 — rendimento pelo total recalcula enquanto digita */
+    syncRendimento(e.target.closest("form"));
+    syncRdAtalho(e.target.closest("form"));
   });
 
   document.addEventListener("click", (e) => {
