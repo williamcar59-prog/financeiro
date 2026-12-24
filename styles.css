@@ -1514,3 +1514,47 @@ body.nao-logado #app { display: none; }
 .fatura-dif { font-size: 13.5px; color: var(--ink-2); line-height: 1.45; padding-bottom: 8px; }
 .fatura-dif.ok { color: var(--in); font-weight: 700; }
 .fatura-dif.ruim { color: var(--out); font-weight: 700; }
+
+/* ===== v1.33.0 — detector de duplicados na fatura ===== */
+.conc-row.dup { border-color: var(--warn); }
+.conc-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.conc-x {
+  flex: none;
+  margin-left: 2px;
+  border: 0;
+  background: none;
+  font-size: 17px;
+  padding: 6px 4px;
+  cursor: pointer;
+  opacity: 0.8;
+}
+.conc-x:active { opacity: 1; }
+.pill.dup-pill {
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--warn);
+  font-weight: 700;
+}
+.dup-card {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--warn);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin: 6px 0 8px;
+}
+.dup-t { font-size: 13px; font-weight: 700; color: var(--warn); margin-bottom: 3px; }
+.dup-d { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }

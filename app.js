@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.32.0";
+  const APP_VERSION = "1.33.0";
   const BUILD_DATE = "24/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -1316,8 +1316,36 @@
     );
   }
 
+  /* v1.33.0 — possíveis DUPLICADOS: mesmo valor no mesmo dia com texto
+     igual, ou par lançamento × terceiro (a mesma compra pode ter sido
+     lançada E registrada como gasto de terceiro). É um "confira", não
+     uma sentença — quem apaga é você (com desfazer). */
+  function faturaDuplicados(lista) {
+    const ids = {};
+    const norm = (s) => String(s || "").trim().toLowerCase();
+    for (let i = 0; i < lista.length; i++) {
+      for (let j = i + 1; j < lista.length; j++) {
+        const a = lista[i].t;
+        const b = lista[j].t;
+        if (Number(a.amount) !== Number(b.amount)) continue;
+        if (String(a.date) !== String(b.date)) continue;
+        const na = norm(a.note);
+        const nb = norm(b.note);
+        const mesmoTexto = !!na && na === nb;
+        const parTxTerceiro = !!a.type !== !!b.type; /* lançamento × terceiro */
+        const mesmaPessoa =
+          !!a.person && !!b.person && norm(a.person) === norm(b.person);
+        if (mesmoTexto || parTxTerceiro || mesmaPessoa) {
+          ids[a.id] = 1;
+          ids[b.id] = 1;
+        }
+      }
+    }
+    return ids;
+  }
+
   /* uma linha da lista: lançamento OU gasto de terceiro (pill 👥) */
-  function rowFatura(item) {
+  function rowFatura(item, dup) {
     const ehTx = !!item.type;
     const feito = !!item.reconciledAt;
     const sub = [];
@@ -1330,14 +1358,15 @@
     }
     if (item.group)
       sub.push('<span class="pill parcela">' + item.group.n + "/" + item.group.total + "</span>");
+    if (dup) sub.push('<span class="pill dup-pill">⚠️ parecido</span>');
     if (feito)
       sub.push('<b class="conc-ok">conferido ' + esc(fullDate(item.reconciledAt)) + "</b>");
     const credito = ehTx && item.type === "in";
     const titulo =
       item.note || (ehTx ? catName(item.catId) : item.person || "Gasto de terceiro");
     return (
-      '<button class="conc-row' + (feito ? " feito" : "") +
-      '" data-act="fatura-toggle" data-id="' + item.id +
+      '<div class="conc-row' + (feito ? " feito" : "") + (dup ? " dup" : "") + '">' +
+      '<button class="conc-check" data-act="fatura-toggle" data-id="' + item.id +
       '" aria-pressed="' + (feito ? "true" : "false") + '">' +
       '<span class="conc-caixa" aria-hidden="true">' + (feito ? "✔" : "") + "</span>" +
       '<span class="conc-txt">' +
@@ -1345,7 +1374,13 @@
       '<span class="conc-sub">' + sub.join(" · ") + "</span></span>" +
       '<span class="conc-val ' + (credito ? "g" : "r") + '">' +
       (credito ? "+" : "−") + fmt(item.amount) + "</span>" +
-      "</button>"
+      "</button>" +
+      (dup
+        ? '<button class="conc-x" data-act="fatura-del" data-id="' + item.id +
+          '" data-tipo="' + (ehTx ? "tx" : "terceiro") +
+          '" aria-label="Apagar este item" title="Apagar">🗑</button>'
+        : "") +
+      "</div>"
     );
   }
 
@@ -1387,6 +1422,8 @@
           b.t.date + String(b.t.createdAt || "")
         )
       );
+    const dups = faturaDuplicados(lista); /* v1.33.0 */
+    const nDup = Object.keys(dups).length;
     const grupos = {};
     lista.forEach((x) => (grupos[x.t.date] = grupos[x.t.date] || []).push(x));
 
@@ -1399,7 +1436,7 @@
               esc(dateLabel(d)) +
               ' <span class="gl-val">' + grupos[d].length + "</span></div>" +
               '<div class="rows conc-rows">' +
-              grupos[d].map((x) => rowFatura(x.t)).join("") +
+              grupos[d].map((x) => rowFatura(x.t, !!dups[x.t.id])).join("") +
               "</div></div>"
           )
           .join("")
@@ -1429,6 +1466,13 @@
       '"></div>' +
       "</div>" +
       '<div id="faturaDif">' + difFaturaInner(real, totalApp) + "</div>" +
+      /* v1.33.0 — aviso de possível duplicidade (o detector acha, você decide) */
+      (nDup
+        ? '<div class="dup-card"><div class="dup-t">⚠️ ' + nDup +
+          " item(ns) parecido(s) — confira se é duplicado</div>" +
+          '<div class="dup-d">Mesmo valor no mesmo dia. Se for a mesma compra ' +
+          "nos dois lugares, apague um deles com 🗑 (dá para desfazer).</div></div>"
+        : "") +
       corpo +
       '<div class="conc-dica"><b>Para que serve:</b> bate item a item com a fatura ' +
       "real daqui. O ✔ é o mesmo do «Conferir com o extrato» — marca uma vez e vale " +
@@ -5387,6 +5431,34 @@
       faturaSheet(state.faturaCard, state.faturaMes);
       render(false);
       toast("Marcações limpas — só deste cartão");
+    },
+    /* v1.33.0 — apagar um item suspeito DIRETO da fatura (com desfazer) */
+    "fatura-del"(el) {
+      const id = el.dataset.id;
+      const ehTx = el.dataset.tipo === "tx";
+      const copia = ehTx ? Store.tx(id) : Store.thirdItem(id);
+      if (!copia) return;
+      const rotulo =
+        fmt(copia.amount) + " · " +
+        (copia.note || copia.person || catName(copia.catId));
+      askConfirm(
+        "Apagar este item?",
+        rotulo + " — você pode desfazer logo em seguida.",
+        function () {
+          if (ehTx) Store.removeTx(id);
+          else Store.removeThird(id);
+          faturaSheet(state.faturaCard, state.faturaMes);
+          render(false);
+          toast("Item apagado", function () {
+            if (ehTx) Store.restoreTx(copia);
+            else Store.restoreThird(copia);
+            faturaSheet(state.faturaCard, state.faturaMes);
+            render(false);
+            toast("Item restaurado ✓");
+          });
+        },
+        "Apagar"
+      );
     },
     /* ---------------------------------------------------------- */
 

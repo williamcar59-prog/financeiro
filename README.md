@@ -117,7 +117,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 🏠 Painel | **Caixa acumulado** (saldo que veio do mês anterior + mês atual), entradas × saídas, faturas, a receber, **comparativo com o mês anterior (gastei X% a mais/a menos)** |
 | 💰 Contas | **Saldo separado por conta** (Conta, Cofrinho, Dinheiro...) + 💸 transferência e 📈 rendimento — a soma das contas é o Caixa do Painel |
 | 🧾 Lançamentos | Entrada/saída, categorias, contas, filtro por mês e por tipo, **🔎 filtro por cartão (v1.21)**, **🔍 busca em todos os meses**, **agrupar por dia 📅 ou por categoria 🏷️ (com total)** |
-| 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas — e o botão **✅ Marcar fatura como paga** (**v1.28.0**): marca, o limite volta na hora; sem marcar, a fatura segue travando (com aviso ⚠️ na Home). **‹ ›** para ver os meses anteriores, onde as faturas antigas aparecem **✓ pagas** (**v1.28.1**). **Toque no cartão** → **📋 a fatura do mês** com **meus lançamentos + gastos de terceiros**, ✔ por linha (o mesmo do "Conferir com o extrato") e o campo **Fatura real** para bater a diferença (**v1.32.0**) |
+| 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas — e o botão **✅ Marcar fatura como paga** (**v1.28.0**): marca, o limite volta na hora; sem marcar, a fatura segue travando (com aviso ⚠️ na Home). **‹ ›** para ver os meses anteriores, onde as faturas antigas aparecem **✓ pagas** (**v1.28.1**). **Toque no cartão** → **📋 a fatura do mês** com **meus lançamentos + gastos de terceiros**, ✔ por linha (o mesmo do "Conferir com o extrato") e o campo **Fatura real** para bater a diferença (**v1.32.0**) — com **detector de duplicados** (aviso + 🗑 com desfazer, **v1.33.0**) |
 | 🔢 Parcelamento | Compra parcelada vira um lançamento por mês (1/3, 2/3...) — o seletor **Valor total / Valor da parcela** divide o preço para você, e o campo **"Já paguei"** cria só as parcelas restantes, rotuladas **4/12 … 12/12** |
 | 📈 Onde entrou o dinheiro | Ranking das **entradas** por categoria com % do total — é ali que aparece quanto rendeu o cofrinho |
 | 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **🔎 filtro por cartão (v1.21)**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, **🍽️ contas divididas (iFood etc.)** com resumo do mês — e **💰 pagamento parcial (v1.29.0)**: registre **quanto entrou**, a linha passa a mostrar **o que falta** e a dívida só fecha quando o total bate |
@@ -975,6 +975,12 @@ Fatura real    [R$ 1.240,00]   → ⚠️ a fatura real tem R$ 5,44 a mais…
   backup) para você conferir depois;
 - **Marcar todos / Limpar** valem **só para aquele cartão**; **‹ ›** troca
   o mês dentro da folha;
+- **⚠️ Detector de duplicados (v1.33.0):** quando **dois itens têm o
+  mesmo valor no mesmo dia** (com texto igual, ou par **lançamento ×
+  terceiro**), a lista acende um aviso *"N itens parecidos — confira"* e
+  as linhas ganham pill **⚠️ parecido** + botão **🗑 apagar** (com
+  **↩ Desfazer**). O app **não apaga sozinho** — é um "confira", você
+  decide. Assim dá para achar a duplicidade e ver de onde ela vem;
 - **Só conferência** — não altera valor, categoria nem conta (mesma
   regra da v1.13).
 

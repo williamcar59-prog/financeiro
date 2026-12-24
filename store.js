@@ -968,8 +968,10 @@
        na lista (adoção/espelho). */
     gastosDoCartao(cardId, mk) {
       const txs = Store.txOfMonth(mk).filter((t) => t && t.cardId === cardId);
+      /* elos: TODO lançamento (qualquer mês) apontando para um gasto —
+         o par pode ter caído em outra fatura e ainda assim duplicar */
       const gastosTx = {};
-      txs.forEach((t) => {
+      Store.data.transactions.forEach((t) => {
         if (t && t.gastoId) gastosTx[t.gastoId] = 1;
       });
       const terceiros = Store.data.third.filter(function (t) {
