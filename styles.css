@@ -1466,3 +1466,51 @@ body.nao-logado #app { display: none; }
 }
 .sim-list li b { color: var(--ink); }
 .sim-dica { font-size: 13.5px; color: var(--ink-3); padding: 10px 2px; }
+
+/* ===== v1.32.0 — 📋 fatura do cartão (conferência) ===== */
+.cc[data-act] {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cc[data-act]:active { filter: brightness(0.97); }
+.cc-hint {
+  margin-top: 9px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.8);
+  text-align: center;
+  letter-spacing: 0.01em;
+}
+.fatura-totais {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 8px 14px;
+  margin: 10px 0 4px;
+}
+.fatura-l {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-2);
+  padding: 5px 0;
+}
+.fatura-l b { color: var(--ink); font-size: 15.5px; }
+.fatura-l label { font-weight: 600; }
+.fatura-l input {
+  width: 150px;
+  text-align: right;
+  font-size: 16px; /* iOS não dá zoom abaixo disso */
+  color: var(--ink);
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 13px;
+  padding: 10px 12px;
+  outline: none;
+}
+.fatura-l input:focus { border-color: var(--brand); }
+#faturaDif { padding: 0 2px 4px; }
+.fatura-dif { font-size: 13.5px; color: var(--ink-2); line-height: 1.45; padding-bottom: 8px; }
+.fatura-dif.ok { color: var(--in); font-weight: 700; }
+.fatura-dif.ruim { color: var(--out); font-weight: 700; }

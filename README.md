@@ -117,7 +117,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 🏠 Painel | **Caixa acumulado** (saldo que veio do mês anterior + mês atual), entradas × saídas, faturas, a receber, **comparativo com o mês anterior (gastei X% a mais/a menos)** |
 | 💰 Contas | **Saldo separado por conta** (Conta, Cofrinho, Dinheiro...) + 💸 transferência e 📈 rendimento — a soma das contas é o Caixa do Painel |
 | 🧾 Lançamentos | Entrada/saída, categorias, contas, filtro por mês e por tipo, **🔎 filtro por cartão (v1.21)**, **🔍 busca em todos os meses**, **agrupar por dia 📅 ou por categoria 🏷️ (com total)** |
-| 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas — e o botão **✅ Marcar fatura como paga** (**v1.28.0**): marca, o limite volta na hora; sem marcar, a fatura segue travando (com aviso ⚠️ na Home). **‹ ›** para ver os meses anteriores, onde as faturas antigas aparecem **✓ pagas** (**v1.28.1**) |
+| 💳 Cartões | Fatura do mês, limite usado/disponível, fechamento, vencimento, próximas faturas — e o botão **✅ Marcar fatura como paga** (**v1.28.0**): marca, o limite volta na hora; sem marcar, a fatura segue travando (com aviso ⚠️ na Home). **‹ ›** para ver os meses anteriores, onde as faturas antigas aparecem **✓ pagas** (**v1.28.1**). **Toque no cartão** → **📋 a fatura do mês** com **meus lançamentos + gastos de terceiros**, ✔ por linha (o mesmo do "Conferir com o extrato") e o campo **Fatura real** para bater a diferença (**v1.32.0**) |
 | 🔢 Parcelamento | Compra parcelada vira um lançamento por mês (1/3, 2/3...) — o seletor **Valor total / Valor da parcela** divide o preço para você, e o campo **"Já paguei"** cria só as parcelas restantes, rotuladas **4/12 … 12/12** |
 | 📈 Onde entrou o dinheiro | Ranking das **entradas** por categoria com % do total — é ali que aparece quanto rendeu o cofrinho |
 | 👥 Terceiros | **Menu de visão 📅 mês · 📊 resumo geral · 👤 por pessoa**, **filtro por pessoa no mês**, **🔎 filtro por cartão (v1.21)**, **✅ marcar todos como devolvidos de uma vez (com ↩ desfazer)**, filtro por mês (‹ ›), quem comprou **com o seu cartão**, **parcelado (n/total + já paguei)**, quanto, e se já devolveu, **🍽️ contas divididas (iFood etc.)** com resumo do mês — e **💰 pagamento parcial (v1.29.0)**: registre **quanto entrou**, a linha passa a mostrar **o que falta** e a dívida só fecha quando o total bate |
@@ -125,7 +125,7 @@ Abra `http://localhost:8080` no PC. Pelo celular (mesma rede Wi-Fi):
 | 🤝 Cartão compartilhado | **Vincule duas contas do app** com um código de convite (ou QR): os gastos que a outra pessoa fizer **no seu cartão** entram nos seus **Terceiros** sozinhos e ela vê o **limite disponível** antes de gastar. Cada um com a sua conta, dado protegido por RLS — **v1.17.0 faz o vínculo, v1.18.0 mostra o limite do cartão, v1.19.0 espelha os gastos sozinho** (vários cartões, importação e adoção dos que já existiam) **e v1.20.0 é o LANÇAMENTO AUTOMÁTICO** (o lançamento normal dela com o cartão 🤝 vira gasto do vínculo sozinho, sem engrenagem). **v1.22.0 põe cada gasto na sua aba** (engrenagem ⚙️ só status) **e a CONTA DIVIDIDA com a pessoa vinculada sincroniza sozinha**; **v1.22.2 garante que os lançamentos NÃO se misturam** (os seus só nos seus, os dela só nos dela) |
 | 🛵 iFood | **A sexta aba da barra**: os pedidos de comida de vocês dois num lugar só. **Total do mês, metade de cada e o saldo**. **＋ Novo pedido** com valor, data, **cartão** e **"Dividido com"** (já vem com o nome do vínculo) → vira lançamento com a categoria **🛵 iFood** — **quem criou leva o valor cheio, o outro aparelho recebe a metade** (**v1.26.0**), e com cartão **cai no vencimento** igual aos lançamentos. A aba **lê da nuvem** (totais batem nos dois aparelhos) e mostra o **resumo 🛵 iFood** (sua metade) no **seu 👥 Terceiros** e nos **🧾 Lançamentos dela** |
 | 🛡️ Reserva + 📊 Compatibilidade | **Marque 🛡️ as contas de emergência** (cofrinho, poupança) em Ajustes → 💰 Contas: elas ficam **fora do Disponível** da Home (que mostra *"🛡️ Reserva R$ X · total R$ Y"*), e transferir para elas **tira do disponível**. Embaixo do Caixa, o cartão **📊 Compatibilidade** diz se **dá para viver com o que entra**: ✅ sobrou / ⚠️ gastou a mais, com o mês e a **média de 3 meses** — **v1.24.0** |
-| 🧭 Simulador de compra | **Antes de comprar**, veja se cabe: botão na Home (embaixo da Compatibilidade) → valor, parcelas, **pagar com** (à vista ou cartão) e **sua renda fixa** — os gastos vêm do **histórico (média de 3 meses)**. Resposta **ao vivo**: ✅ dá / ⚠️ apertado / ❌ não fecha, com a **1ª parcela no vencimento da fatura**, o **pior mês**, o **caixa** (à vista) e o **limite** (cartão). **Nada é gravado** — **v1.30.0** |
+| 🧭 Simulador de compra | **Antes de comprar**, veja se cabe: botão na Home (embaixo da Compatibilidade) → valor, parcelas, **pagar com** (à vista ou cartão) e **sua renda fixa**. Base de gasto **de FUTURO** (**v1.31.0**): o que você **já combinou** (parcelas lançadas + 🔁 contas fixas) com **valor exato mês a mês** + só o **livre** estimado pela média de 3 meses. Resposta **ao vivo**: ✅ dá / ⚠️ apertado / ❌ não fecha, com a **1ª parcela no vencimento da fatura**, o **pior mês**, o **caixa** (à vista) e o **limite** (cartão). **Nada é gravado** — **v1.30.0 → v1.31.0** |
 | 🔍 Cópias de segurança | **Comparar e recuperar**: ⚙️ Ajustes lista as **cópias automáticas** (até 3, datadas) e o **🔍 Conferir** mostra **o que só a cópia tem** — o **➕ Recuperar só o que falta** devolve os itens ausentes **sem apagar nada** do que já está lá. Aviso de conflito agora detecta quando **a nuvem tem menos lançamentos** que o aparelho — **v1.24.1** |
 | 📊 Relatórios | Gráfico de 6 meses, ranking de categorias, médias, **filtro por categoria (com detalhe mês a mês)** e **⚖️ comparação de dois meses lado a lado** |
 | 🎯 Orçamento | **Limite por categoria no mês** (ex.: R$ 800 no mercado) com barra de progresso e **aviso quando chega perto ou estoura** |
@@ -948,6 +948,40 @@ ganhou ‹ ›** para você olhar os meses anteriores.
 > que passa a ser mais preciso. São perguntas diferentes: *"o que o
 > banco libera"* × *"quanto você tem em conta"*.
 
+### 📋 Fatura do cartão — conferir com a real (v1.32.0)
+
+Difícil comparar o que o app diz que você deve com a **fatura real** do
+banco? Agora é só **tocar no cartão** (🧭 na 💳 Cartões) e bater item a
+item:
+
+```
+📋 Fatura de dezembro · Nubank •5566
+[████████░░] 8 de 12 conferidos · 67%
+Total no app   R$ 1.234,56
+Fatura real    [R$ 1.240,00]   → ⚠️ a fatura real tem R$ 5,44 a mais…
+```
+
+- **Junta as duas fontes:** os **meus lançamentos** do cartão **+** os
+  **gastos de terceiros** (que não viram lançamento) — com pill **👥** no
+  que é de terceiro. Lançamento de **outro cartão** fica fora, e um
+  terceiro que já tem **lançamento gêmeo** (conta dividida) é **pulado**
+  — **nada conta em dobro**;
+- **✔ por linha** (☐/☑) com barra de progresso — é o **MESMO ✔** do
+  "✔ Conferir com o extrato" dos Lançamentos: marca uma vez e vale nos
+  dois lugares (inclusive para gasto de terceiro);
+- **Campo "Fatura real":** digita o total da fatura e o app mostra na
+  hora se **bate** ✅, se **falta lançar** (fatura maior) ou se **sobra
+  lançamento aqui** (app maior). O valor fica **salvo** (local, vai no
+  backup) para você conferir depois;
+- **Marcar todos / Limpar** valem **só para aquele cartão**; **‹ ›** troca
+  o mês dentro da folha;
+- **Só conferência** — não altera valor, categoria nem conta (mesma
+  regra da v1.13).
+
+> 🔎 Para conferir: 💳 Cartões → toque no cartão → digite o total da
+> fatura real → veja a diferença → toque em cada linha que você achar
+> na fatura.
+
 ### 🛵 iFood — pedidos de comida dos dois lados (v1.23.0 → v1.25.0)
 
 A **sexta aba da barra** (**🛵 iFood**) reúne os pedidos de comida de
@@ -1062,9 +1096,20 @@ seu orçamento** — sem tocar nos seus dados:
 - **Você digita:** valor total · número de parcelas · **pagar com**
   (💰 à vista do caixa ou um cartão de crédito) · **quanto entra por
   mês** (sua renda fixa, vem preenchido com a média das suas entradas);
-- **Os gastos ele pega do seu histórico** — média dos **últimos 3 meses**
-  (a mesma base da Compatibilidade) — e mostra a conta na hora:
-  *"Renda digitada R$ 4.000 − gasto médio R$ 2.000 = sobra R$ 2.000/mês"*;
+- **Base de gasto — métrica de FUTURO (v1.31.0):**
+
+  ```
+  gastoPrevisto(mês) = compromissos já combinados (valor EXATO)
+                     + gasto LIVRE estimado (média dos últimos3 meses)
+  ```
+
+  - **compromissos** = **parcelas/faturas já lançadas** com data futura
+    + **🔁 contas fixas** ativas naquele mês (aluguel, luz, internet…) —
+    o que você **já sabe** que vai sair, contado **mês a mês**;
+  - **livre** = média dos últimos 3 meses **menos** parcelas (`t.group`)
+    e **menos** contas fixas (`t.rec`) — assim **nada conta em dobro**;
+  - a linha do resultado mostra a conta do 1º mês projetado:
+    *"janeiro 2027: compromissos R$ 1.400,00 + livre R$ 2.000,00 → sobra R$ 600,00"*;
 - **O resultado é ao vivo** (recalcula a cada tecla):
 
 | Cenário | O que ele analisa |

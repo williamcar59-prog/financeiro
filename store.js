@@ -453,6 +453,10 @@
       if (typeof t.recebido !== "number" || !(t.recebido >= 0)) t.recebido = 0;
       if (t.recebido > Number(t.amount) || 0) t.recebido = Number(t.amount) || 0;
       if (!Array.isArray(t.pagamentos)) t.pagamentos = [];
+      /* v1.32.0 — ✔ de conferência da fatura (MESMO campo dos
+         lançamentos: o mesmo item vale nos dois lugares) */
+      if (typeof t.reconciledAt !== "string" || !t.reconciledAt)
+        t.reconciledAt = null;
     });
     /* v1.10: categorias criadas depois não aparecem em base antiga — anexa
        só as que faltam (a ordem do DEFAULT_CATS é preservada) */
@@ -480,6 +484,10 @@
         "-" +
         String(dd.getDate()).padStart(2, "0");
     }
+    /* v1.32.0 — total digitado da fatura REAL, por cartão+mes (chave
+       "cardId|mk" → centavos) — local, vai no backup e sincroniza */
+    if (!db.faturasCheck || typeof db.faturasCheck !== "object")
+      db.faturasCheck = {};
     /* v1.28.1: uma única vez, grava como PAGAS as faturas anteriores à
        ativação (elas já liberavam o limite sozinhas — é só histórico) */
     if (!db.faturasAntigas) {
@@ -924,7 +932,9 @@
        e lançamento novo entra automaticamente como "não conferido".
        Não muda valor, categoria nem conta de ninguém: é só um ✔. */
     toggleReconcile(id, conferido) {
-      const t = Store.tx(id);
+      /* v1.32.0: serve para LANÇAMENTO e para GASTO DE TERCEIRO — o ✔ da
+         fatura do cartão é o mesmo do "Conferir com o extrato" */
+      const t = Store.tx(id) || Store.thirdItem(id);
       if (!t) return null;
       const marcar = conferido === undefined ? !t.reconciledAt : !!conferido;
       t.reconciledAt = marcar ? new Date().toISOString().slice(0, 10) : null;
@@ -948,6 +958,69 @@
       const lista = Store.txOfMonth(mk);
       const ok = lista.filter((t) => t.reconciledAt).length;
       return { total: lista.length, ok: ok, falta: lista.length - ok };
+    },
+
+    /* ---------- v1.32.0 — conferência da FATURA de UM cartão ----------
+       Junta os MEUS lançamentos do cartão com os GASTOS DE TERCEIROS
+       (que NÃO viram lançamento), sem contar nada em dobro: terceiro com
+       `splitOf` tem lançamento gêmeo (conta dividida) e terceiro com
+       `gastoId` cujo lançamento tenha o MESMO gastoId também já está
+       na lista (adoção/espelho). */
+    gastosDoCartao(cardId, mk) {
+      const txs = Store.txOfMonth(mk).filter((t) => t && t.cardId === cardId);
+      const gastosTx = {};
+      txs.forEach((t) => {
+        if (t && t.gastoId) gastosTx[t.gastoId] = 1;
+      });
+      const terceiros = Store.data.third.filter(function (t) {
+        if (!t || t.cardId !== cardId) return false;
+        if (String(t.date || "").slice(0, 7) !== mk) return false;
+        if (t.splitOf) return false;
+        if (t.gastoId && gastosTx[t.gastoId]) return false;
+        return true;
+      });
+      return { txs: txs, terceiros: terceiros };
+    },
+    /* "8 de 12 conferidos" de UM cartão */
+    reconcileStatsCard(cardId, mk) {
+      const g = Store.gastosDoCartao(cardId, mk);
+      const ok =
+        g.txs.filter((t) => t.reconciledAt).length +
+        g.terceiros.filter((t) => t.reconciledAt).length;
+      const total = g.txs.length + g.terceiros.length;
+      return { total: total, ok: ok, falta: total - ok };
+    },
+    /* marca/desmarca TODOS os itens de UM cartão (só ele) */
+    reconcileCard(cardId, mk, conferido) {
+      const dia = new Date().toISOString().slice(0, 10);
+      const marcar = conferido !== false;
+      const g = Store.gastosDoCartao(cardId, mk);
+      let n = 0;
+      g.txs.concat(g.terceiros).forEach((t) => {
+        const novo = marcar ? dia : null;
+        if (t.reconciledAt !== novo) {
+          t.reconciledAt = novo;
+          n++;
+        }
+      });
+      if (n) persist();
+      return n;
+    },
+    /* total digitado da fatura REAL (centavos) — 0 = ainda não digitou */
+    faturaCheck(cardId, mk) {
+      const d = Store.init();
+      return Number((d.faturasCheck || {})[cardId + "|" + mk]) || 0;
+    },
+    setFaturaCheck(cardId, mk, cents) {
+      const d = Store.init();
+      if (!d.faturasCheck || typeof d.faturasCheck !== "object")
+        d.faturasCheck = {};
+      const k = cardId + "|" + mk;
+      const v = Math.round(cents || 0);
+      if (v > 0) d.faturasCheck[k] = v;
+      else delete d.faturasCheck[k];
+      persist();
+      return v;
     },
 
     /* ---------- terceiros (gasto no MEU cartão) ---------- */
@@ -1347,6 +1420,43 @@
         out: Math.round(out / 3),
         sobra: Math.round((inc - out) / 3)
       };
+    },
+    /* v1.31.0 — MÉTRICA DE GASTO FUTURO ------------------------------
+       "Livre": média das saídas dos últimos3 meses que NÃO são parcela
+       (t.group) nem conta fixa (t.rec) — o que a pessoa gasta por livre
+       vontade. O que já está combinado entra APARTE, com valor EXATO. */
+    mediaVariavel3(mk) {
+      let soma = 0;
+      for (let i = 0; i < 3; i++) {
+        const k = Store.addMesesISO(mk + "-01", -i).slice(0, 7);
+        soma += Store.txOfMonth(k)
+          .filter((t) => t && t.type === "out" && !t.group && !t.rec)
+          .reduce((s, t) => s + t.amount, 0);
+      }
+      return Math.round(soma / 3);
+    },
+    /* o que JÁ SABE que vai sair no mês M:
+       · 🔁 contas fixas ativas desse mês — lançadas ou não (as lançadas
+         já estão nos lançamentos e por isso ficam de fora do "livre");
+       · parcelas/faturas lançadas com data DEPOIS de hoje que não sejam
+         conta fixa (assim nada conta em dobro) */
+    compromissosDoMes(mk) {
+      const hoje = dataLocal();
+      let soma = 0;
+      Store.recurrences().forEach(function (rec) {
+        if (!rec || rec.active === false || !(rec.amount > 0)) return;
+        if ((rec.type || "out") !== "out") return;
+        if (String(rec.start || "0000-00") > mk) return; /* ainda não começa */
+        soma += rec.amount;
+      });
+      soma += Store.txOfMonth(mk)
+        .filter((t) => t && t.type === "out" && !t.rec && String(t.date || "") > hoje)
+        .reduce((s, t) => s + t.amount, 0);
+      return soma;
+    },
+    /* gasto previsto do mês M = o combinado (exato) + o livre estimado */
+    gastoPrevisto(mk, livre) {
+      return Store.compromissosDoMes(mk) + Math.max(0, Math.round(livre || 0));
     },
 
     /* ---------- ORÇAMENTO (limite por categoria no mês) ---------- */

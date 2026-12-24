@@ -8,7 +8,7 @@
 
   /* ---------------- versão do app ----------------
      >>> ao publicar uma atualização: mude AQUI e no sw.js (mesmo número) */
-  const APP_VERSION = "1.30.0";
+  const APP_VERSION = "1.32.0";
   const BUILD_DATE = "24/12/2026"; /* data da publicação */
 
   /* ---------------- helpers ---------------- */
@@ -633,10 +633,14 @@
     const hoje = today();
     const mkAgora = hoje.slice(0, 7);
     const med = Store.medias3(mkAgora);
+    /* v1.31.0 — GASTO FUTURO: o "livre" é média; o que já está combinado
+       (parcelas lançadas + 🔁 contas fixas) entra com valor EXATO, mês a
+       mês — ver Store.gastoPrevisto() */
+    const livre = Store.mediaVariavel3(mkAgora);
     const renda = Math.max(0, Math.round(v.renda || 0));
     const valor = Math.max(0, Math.round(v.valor || 0));
-    const gastoMed = med.out;
-    const sobra = renda - gastoMed;
+    const gastoAtual = Store.gastoPrevisto(mkAgora, livre);
+    const sobra = renda - gastoAtual;
     const cartao = v.cartaoId ? Store.card(v.cartaoId) : null;
     /* TRUE = tem cartão de crédito (aí sim existe parcelamento) */
     const temCartao = !!cartao && Store.cardKind(cartao) === "credito";
@@ -653,15 +657,19 @@
       if (ciclo && ciclo.vence) mk0 = ciclo.vence.slice(0, 7);
     }
 
-    /* FLUXO: mês a mês — acumula a sobra e tira cada parcela */
+    /* FLUXO: mês a mês — cada mês tem o SEU gasto previsto (compromisso
+       exato + livre estimado), acumula e tira cada parcela */
     const linha = [];
     let acum = 0,
       aperto = null,
       pior = null;
     for (let i = 0; i < n; i++) {
       const k = addMonths(mk0, i);
-      acum += sobra - lista[i];
-      linha.push({ mk: k, acum: acum });
+      const gasto = Store.gastoPrevisto(k, livre);
+      acum += renda - gasto - lista[i];
+      linha.push({
+        mk: k, gasto: gasto, compromissos: gasto - livre, livre: livre, acum: acum
+      });
       if (!pior || acum < pior.acum) pior = { mk: k, acum: acum };
       if (acum < 0 && !aperto) aperto = { mk: k, falta: -acum };
     }
@@ -679,7 +687,8 @@
     const juntar = caixaSobra < 0 && sobra > 0 ? Math.ceil(-caixaSobra / sobra) : null;
 
     return {
-      hoje: hoje, mkAgora: mkAgora, med: med, gastoMed: gastoMed, renda: renda,
+      hoje: hoje, mkAgora: mkAgora, med: med, livre: livre,
+      gastoAtual: gastoAtual, renda: renda,
       valor: valor, sobra: sobra, temCartao: temCartao, cartao: cartao,
       n: n, lista: lista, parcela: lista[0], mk0: mk0, linha: linha,
       acum: acum, aperto: aperto, pior: pior, caixa: caixa,
@@ -755,9 +764,18 @@
       (r.n > 1 ? " · última " + fmt(r.lista[r.lista.length - 1]) : "")
     );
     linhas.push(
-      "Renda digitada " + fmt(r.renda) + " − gasto médio " + fmt(r.gastoMed) +
-      " = <b>sobra " + fmt(r.sobra) + "/mês</b>"
+      "Renda digitada " + fmt(r.renda) + "/mês · gasto médio do que é livre " +
+      fmt(r.livre) + "/mês"
     );
+    /* v1.31.0 — o1º mês projetado com a conta exata: compromisso (valor
+       já combinado) + livre (estimado do histórico) = sobra daquele mês */
+    const p0 = r.linha && r.linha[0];
+    if (p0)
+      linhas.push(
+        esc(monthLabel(p0.mk)) + ": compromissos <b>" + fmt(p0.compromissos) +
+        "</b> + livre " + fmt(p0.livre) + " → sobra <b>" +
+        fmt(r.renda - p0.gasto) + "</b>"
+      );
     if (!r.temHistorico)
       linhas.push("⚠️ sem histórico de gastos — confira se a sobra faz sentido");
     if (!r.temCartao) {
@@ -1282,6 +1300,155 @@
     );
   }
 
+  /* =====================================================================
+     v1.32.0 — 📋 FATURA DO CARTÃO (conferência com a fatura real)
+     Clicar no corpo do cartão abre a lista do mês: MEUS lançamentos +
+     GASTOS DE TERCEIROS daquele cartão, com ✔ por linha (o MESMO ✔ do
+     "✔ Conferir com o extrato") e o total da fatura REAL digitado para
+     bater a diferença. Só conferência: não altera valor, categoria
+     nem conta.
+     ===================================================================== */
+  /* o que o app diz que foi cobrado no cartão no mês (crédito reduz) */
+  function faturaTotalApp(g) {
+    return (
+      g.txs.reduce((s, t) => s + (t.type === "in" ? -t.amount : t.amount), 0) +
+      g.terceiros.reduce((s, t) => s + t.amount, 0)
+    );
+  }
+
+  /* uma linha da lista: lançamento OU gasto de terceiro (pill 👥) */
+  function rowFatura(item) {
+    const ehTx = !!item.type;
+    const feito = !!item.reconciledAt;
+    const sub = [];
+    /* terceiro sem obs.: o nome vira o título (evita repetir embaixo) */
+    if (!ehTx && item.note) sub.push("👥 " + esc(item.person || "Sem nome"));
+    if (ehTx || item.catId) sub.push(esc(catName(item.catId)));
+    if (ehTx) {
+      const dest = destLabel(item);
+      if (dest) sub.push('<span class="pill">' + esc(dest) + "</span>");
+    }
+    if (item.group)
+      sub.push('<span class="pill parcela">' + item.group.n + "/" + item.group.total + "</span>");
+    if (feito)
+      sub.push('<b class="conc-ok">conferido ' + esc(fullDate(item.reconciledAt)) + "</b>");
+    const credito = ehTx && item.type === "in";
+    const titulo =
+      item.note || (ehTx ? catName(item.catId) : item.person || "Gasto de terceiro");
+    return (
+      '<button class="conc-row' + (feito ? " feito" : "") +
+      '" data-act="fatura-toggle" data-id="' + item.id +
+      '" aria-pressed="' + (feito ? "true" : "false") + '">' +
+      '<span class="conc-caixa" aria-hidden="true">' + (feito ? "✔" : "") + "</span>" +
+      '<span class="conc-txt">' +
+      '<span class="conc-desc">' + esc(titulo) + "</span>" +
+      '<span class="conc-sub">' + sub.join(" · ") + "</span></span>" +
+      '<span class="conc-val ' + (credito ? "g" : "r") + '">' +
+      (credito ? "+" : "−") + fmt(item.amount) + "</span>" +
+      "</button>"
+    );
+  }
+
+  /* o recado de diferença (o wrapper #faturaDif fica, só o miolo muda) */
+  function difFaturaInner(real, app) {
+    if (!real)
+      return '<div class="fatura-dif">Digite o total da fatura real para ver se bate.</div>';
+    const dif = real - app;
+    if (dif === 0)
+      return '<div class="fatura-dif ok">✅ Bateu — app e fatura real com o mesmo valor</div>';
+    if (dif > 0)
+      return (
+        '<div class="fatura-dif ruim">⚠️ A fatura real tem <b>' + fmt(dif) +
+        "</b> a mais que o app — falta lançar (ou não é seu)</div>"
+      );
+    return (
+      '<div class="fatura-dif ruim">⚠️ O app tem <b>' + fmt(-dif) +
+      "</b> a mais que a fatura — sobra lançamento que não está lá</div>"
+    );
+  }
+
+  function faturaSheet(cardId, mkEntrada) {
+    const c = Store.card(cardId);
+    if (!c) return;
+    const mk = mkEntrada || state.faturaMes || state.month;
+    state.faturaCard = cardId;
+    state.faturaMes = mk;
+    const g = Store.gastosDoCartao(cardId, mk);
+    const st = Store.reconcileStatsCard(cardId, mk);
+    const totalApp = faturaTotalApp(g);
+    const real = Store.faturaCheck(cardId, mk);
+    const ehCredito = Store.cardKind(c) === "credito";
+
+    const lista = g.txs
+      .map((t) => ({ t: t }))
+      .concat(g.terceiros.map((t) => ({ t: t })))
+      .sort((a, b) =>
+        (a.t.date + String(a.t.createdAt || "")).localeCompare(
+          b.t.date + String(b.t.createdAt || "")
+        )
+      );
+    const grupos = {};
+    lista.forEach((x) => (grupos[x.t.date] = grupos[x.t.date] || []).push(x));
+
+    const corpo = lista.length
+      ? Object.keys(grupos)
+          .sort()
+          .map(
+            (d) =>
+              '<div class="day-group"><div class="day-label">' +
+              esc(dateLabel(d)) +
+              ' <span class="gl-val">' + grupos[d].length + "</span></div>" +
+              '<div class="rows conc-rows">' +
+              grupos[d].map((x) => rowFatura(x.t)).join("") +
+              "</div></div>"
+          )
+          .join("")
+      : '<div class="empty"><div class="big">📋</div><h3>Sem lançamentos</h3>' +
+        "<p>Nada de " + esc(c.name) + " em " + esc(monthLabel(mk)) + ".</p></div>";
+
+    openSheet(
+      '<div class="sheet-head"><h2>📋 ' +
+      (ehCredito ? "Fatura de " : "Movimentos de ") +
+      esc(monthLabel(mk)) + "</h2>" +
+      '<button class="sheet-x" data-act="close-modal" aria-label="Fechar">×</button></div>' +
+      '<div class="sheet-sub">' + esc(c.name) +
+      (c.final ? " • " + esc(c.final) : "") +
+      " · toque em cada linha que você encontrar na fatura real.</div>" +
+      '<div class="conc-nav">' + monthNav(mk, "fatura-month") + "</div>" +
+      concilBarra(st) +
+      (st.total
+        ? '<div class="conc-acoes">' +
+          '<button class="btn ghost" data-act="fatura-todos">Marcar todos</button>' +
+          '<button class="btn ghost" data-act="fatura-limpar">Limpar</button></div>'
+        : "") +
+      '<div class="fatura-totais">' +
+      '<div class="fatura-l"><span>Total no app</span><b>' + fmt(totalApp) + "</b></div>" +
+      '<div class="fatura-l"><label for="faturaReal">Fatura real</label>' +
+      '<input id="faturaReal" name="real" inputmode="decimal" placeholder="0,00" value="' +
+      (real ? (real / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "") +
+      '"></div>' +
+      "</div>" +
+      '<div id="faturaDif">' + difFaturaInner(real, totalApp) + "</div>" +
+      corpo +
+      '<div class="conc-dica"><b>Para que serve:</b> bate item a item com a fatura ' +
+      "real daqui. O ✔ é o mesmo do «Conferir com o extrato» — marca uma vez e vale " +
+      "nos dois lugares. Marcar não altera nada nos seus dados.</div>"
+    );
+
+    /* fatura real: recalcula a diferença enquanto digita, salva ao sair */
+    const inp = $('#modal-root [name="real"]');
+    if (inp) {
+      inp.addEventListener("input", function () {
+        const box = $("#faturaDif");
+        if (box) box.innerHTML = difFaturaInner(parseMoney(inp.value), totalApp);
+      });
+      inp.addEventListener("change", function () {
+        Store.setFaturaCheck(cardId, mk, parseMoney(inp.value));
+        faturaSheet(cardId, mk);
+      });
+    }
+  }
+
   function rowTx(t) {
     const isCard = !!t.cardId;
     const parcela = t.group
@@ -1574,7 +1741,8 @@
       '<button data-act="del-card" data-id="' + c.id + '" aria-label="Excluir">🗑️</button>' +
       "</div>";
     const abrir =
-      '<div class="cc" style="background:linear-gradient(135deg,' + cor + "," + shade(cor) + ')">' +
+      '<div class="cc" data-act="fatura-cartao" data-id="' + c.id +
+      '" style="background:linear-gradient(135deg,' + cor + "," + shade(cor) + ')">' +
       acoes +
       '<div class="cc-badge">' + tipo.ico + " " + esc(tipo.nome) + "</div>";
 
@@ -1603,6 +1771,8 @@
             : '<button class="cc-btn" data-act="vale-credito" data-id="' + c.id + '">📥 Lançar crédito do mês (' +
               fmt(v.credito) + ")</button>"
           : '<div class="bar-lbl">Sem crédito mensal cadastrado — edite para informar</div>') +
+        /* v1.32.0 — o corpo do cartão abre a conferência do mês */
+        '<div class="cc-hint">📋 toque para conferir os lançamentos</div>' +
         "</div>"
       );
     }
@@ -1629,6 +1799,8 @@
           ? '<div class="bar-lbl">Próxima parcela: ' + fmt(e.proxima.amount) +
             " em " + esc(fullDate(e.proxima.date)) + "</div>"
           : '<div class="bar-lbl">✅ Todas as parcelas já venceram</div>') +
+        /* v1.32.0 — o corpo do cartão abre a conferência do mês */
+        '<div class="cc-hint">📋 toque para conferir os lançamentos</div>' +
         "</div>"
       );
     }
@@ -1667,6 +1839,8 @@
           '<div class="bar-lbl">Limite usado ' + pct + "% · disponível " + fmt(available) + "</div>"
         : '<div class="bar-lbl">Sem limite cadastrado</div>') +
       btnFaturaPaga(c, mk) +
+      /* v1.32.0 — o corpo do cartão agora abre a conferência da fatura */
+      '<div class="cc-hint">📋 toque para conferir a fatura</div>' +
       "</div>"
     );
   }
@@ -5181,6 +5355,38 @@
       conciliarSheet(mk);
       render(false);
       toast("Marcações limpas — o mês volta a ficar por conferir");
+    },
+    /* ---------------- v1.32.0 — 📋 fatura do cartão ---------------- */
+    "fatura-cartao"(el) {
+      faturaSheet(el.dataset.id, state.month);
+    },
+    "fatura-month"(el) {
+      const d = Number(el.dataset.d) || 0;
+      const mk = state.faturaMes || state.month;
+      const prox = new Date(
+        Number(mk.slice(0, 4)), Number(mk.slice(5, 7)) - 1 + d, 1
+      );
+      state.faturaMes =
+        prox.getFullYear() + "-" + String(prox.getMonth() + 1).padStart(2, "0");
+      faturaSheet(state.faturaCard, state.faturaMes);
+    },
+    /* marca/desmarca UMA linha — o MESMO ✔ do "Conferir com o extrato" */
+    "fatura-toggle"(el) {
+      Store.toggleReconcile(el.dataset.id);
+      faturaSheet(state.faturaCard, state.faturaMes);
+      render(false);
+    },
+    "fatura-todos"() {
+      const n = Store.reconcileCard(state.faturaCard, state.faturaMes, true);
+      faturaSheet(state.faturaCard, state.faturaMes);
+      render(false);
+      toast(n ? "✔ " + n + " item(ns) conferido(s)" : "Tudo já estava conferido");
+    },
+    "fatura-limpar"() {
+      Store.reconcileCard(state.faturaCard, state.faturaMes, false);
+      faturaSheet(state.faturaCard, state.faturaMes);
+      render(false);
+      toast("Marcações limpas — só deste cartão");
     },
     /* ---------------------------------------------------------- */
 
